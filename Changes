@@ -1,5 +1,15 @@
 # Changes
 
+## 0.5.1 - 2026-12-14
+
+- **fix(tests)：t/05 夹具的 `[ %(...) ]` 摊平坑**——`%()` 在数组字面量里处于
+  列表上下文会摊成 Pair 列表，此前 `.<rule>` 恒 Nil：断言靠 Pair 偶合通过 +
+  2 条 `Use of Nil in string context` 告警。改为 `@findings.push:`（item 上下文），
+  并补两条结构断言（elems=1、`.<rule>` 可取）防摊平回归。
+- 验收：t/05 11/11，五套 108 断言全绿。
+- 遗留（不阻塞）：`from-json` 全局函数弃用告警（Stubs typecache 读取）——
+  零依赖口径下暂不引 JSON::Fast，等手写 JSON 解析器立项。
+
 ## 0.5.0 - 2026-12-14
 
 - **Phase 4：fmt/lint 迁移 + reku CLI**：

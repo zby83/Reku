@@ -66,7 +66,13 @@ use Reku::Stubs;
 
 {
     # 模拟 parse-error finding（check 的阻断条件之一）
-    my @findings = [ %( rule => 'parse-error', file => 'x', line => 1, col => 1, msg => 'boom' ) ];
+    # 【Raku 坑】`[ %(...) ]` 里 %() 处于列表上下文 → 摊平成 Pair 列表，
+    # 必须用 push（item 上下文）；此前写成 [ %(...) ] 导致 .<rule> 恒 Nil，
+    # 断言靠 Pair 的偶合通过 + 2 条 Nil 告警。
+    my @findings;
+    @findings.push: %( rule => 'parse-error', file => 'x', line => 1, col => 1, msg => 'boom' );
+    is @findings.elems, 1, '夹具是真 Hash（未被摊平成 Pair）';
+    is @findings[0]<rule>, 'parse-error', '夹具 .<rule> 可取（防摊平回归）';
     my $hard = so @findings.grep({ .<rule> eq 'parse-error' }).elems;
     ok $hard, 'parse-error 是硬错误（check 阻断）';
 }
