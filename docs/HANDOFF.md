@@ -5,8 +5,9 @@
 ## 项目状态（2026-12-14）
 
 - **Reku v0.1.0**：Core 地基已交付并推送。
-- HEAD = `6ccd59b`（本地 = gitee 主仓 = 已核对一致）。
-- github 镜像 `zby83/reku` **未建**（404）——建好后 `git push github master`。
+- HEAD = `3de1862`（docs 三件套提交；本地 = gitee 主仓 = github 镜像，已核对一致）。
+- github 镜像 `zby83/Reku` 已推送同步（ls-remote = HEAD=3de1862；GitHub 仓库名
+  大小写不敏感，访问地址带不带 Reku/reku 大小写都指向同一仓）。
 
 ## 环境（Windows + MSYS bash）
 
