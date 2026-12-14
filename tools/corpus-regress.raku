@@ -155,7 +155,8 @@ sub MAIN(Str :$corpus = 'raku-pm,duckula',
                            :out).out.slurp(:close).trim } // 'unknown');
     my $stamp = DateTime.now.Str;
     say '';
-    say "==> 结论：{$ok ?? '✓ 全语料零误报' !! '✗ 有阻断项'}（HEAD $commit）";
+    say "==> 结论：{$ok ?? '✓ 通过（types 诊断 0 / lint parse-error 0 / 无崩溃）'
+                              !! '✗ 有阻断项'}（HEAD $commit）";
 
     if $json.chars {
         sub jstr(Str:D $s --> Str) {

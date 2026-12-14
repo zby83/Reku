@@ -280,9 +280,11 @@ my sub rule-missing-type(Src:D $src --> List) {
             # Positional[Positional]，连 Array/List/Range 调用方都拒；`Callable &c`
             # 连 Block 都拒（bare `&c` 反而收）。= 没有不破坏调用方的注解可加，
             # 报了也只能写假类型 → 只查标量 $（真缺约束的）。
-            next if $target.name.starts-with(any <@ % &>);
+            my $tname = $target.name;
+            next unless $tname ~~ Str;      # 非 Str（RakuAST::Name）→ 无法判定，宁漏
+            next if $tname.starts-with(any <@ % &>);
             @f.push: mk-finding('missing-type', $src, $p,
-                "公开方法 {$name} 的参数 {$target.name} 缺类型约束");
+                "公开方法 {$name} 的参数 {$tname} 缺类型约束");
         }
     }
     @f.List
@@ -298,9 +300,13 @@ my sub rule-missing-type(Src:D $src --> List) {
 # 例外：@/% 变量本体（=与 := 持同一对象，无快照差异）、字面量、调用与
 # 运算结果（新值）—— 属于值绑定。
 my sub init-aliases(RakuAST::Node:D $expr --> Bool) {
-    if $expr.^name.starts-with('RakuAST::Var::') && $expr.can('name') &&
-       $expr.name.starts-with('$') {
-        True
+    if $expr.^name.starts-with('RakuAST::Var::') && $expr.can('name') {
+        # 【坑】.name 不一定是 Str：实测 RakuAST::Var::Package（$Duckula::x）
+        # 返回 RakuAST::Name，直接 .starts-with 会炸整轮 lint（duckula t/44）。
+        return True if $expr.^name eq 'RakuAST::Var::Package';   # 包变量也是标量读
+        my $nm = $expr.name;
+        return True if $nm ~~ Str && $nm.starts-with('$');
+        return False;
     }
     elsif $expr.^name eq 'RakuAST::ApplyPostfix' {
         # 保守：postfix 查不出类型也按别名处理（漏报安全）
@@ -629,7 +635,10 @@ method lint(IO::Path $root, Bool :$quiet = False, Int :$jobs = 8,
             %( promise => $proc.start, out => @out, err => @err, :$f, :$proc )
         });
         for @jobs -> $j {
-            await $j<promise>;
+            # 子进程非零退出时 await 会抛 X::Proc::Unsuccessful —— 必须 try：
+            # 否则单个文件让整轮 lint 崩掉（corpus-regress 串行实测），
+            # 而下面的 else 分支本来就是给「子进程崩溃」出 parse-error 的。
+            my $proc = try { await $j<promise> };
             my $rel = rel-path($j<f>, $dir);
             my $out = $j<out>.join;
             my $err = $j<err>.join;

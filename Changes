@@ -1,5 +1,21 @@
 # Changes
 
+## 0.6.1 - 2026-12-14
+
+- **fix(lint)：子进程崩溃不再炸整轮** —— `await` 未包 `try`，单个文件让
+  `Reku::Lint.lint` 抛 `X::Proc::Unsuccessful` 直接退出（corpus-regress
+  串行实测）；现转为该文件的 parse-error 诊断（走既有 else 分支，
+  子进程 stderr 前几行进消息）。
+- **fix(lint)：`RakuAST::Var::Package` 的 `.name` 是 `RakuAST::Name`** ——
+  `init-aliases` 直接 `.starts-with` 会炸整轮 lint（duckula
+  `t/44-column-projection.rakutest` 实测）；包变量按「标量读=别名」处理；
+  missing-type 规则遇非 Str 参数名宁漏勿误。
+- **corpus-regress lint 模式串行化**：并发子进程共享目标 `lib/.precomp`
+  的 `repo-id`，Windows 上会撞 `Permission denied`（jobs=12 时 4 个文件
+  假 parse-error；串行 0 个）。
+- 验收：六套 119 断言全绿；语料 lint 串行 raku-pm 22 条 / duckula 928 条
+  建议，**parse-error 0**。
+
 ## 0.6.0 - 2026-12-14
 
 - **1.0.0 门禁前夜：语料回归工具 + 预提交钩子 + 16 条误报清零**（用户选定路线 A）：

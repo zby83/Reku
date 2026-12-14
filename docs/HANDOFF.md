@@ -84,6 +84,10 @@
   `--remove` 卸载）；已在本仓库安装，坏文件实测阻断。
 - `Reku::Fmt` 补 `:staged`（此前被方法 `*%_` 静默吞掉 = 假绿）。
 - 验收：六套 119 断言全绿（15+36+30+22+11+5）。
+- **0.6.1 修**：lint 子进程崩溃不再炸整轮（await 补 try → parse-error 诊断）；
+  `RakuAST::Var::Package` 的 `.name` 是 `RakuAST::Name`（init-aliases 直接
+  .starts-with 会炸，duckula t/44 实测）；corpus lint 模式串行（并发共享
+  lib/.precomp repo-id 在 Windows 撞 Permission denied）。
 - 下一步 = Phase 5 LSP（远期）或直接 1.0.0 定型（剩余：fmt 的 unit module
   二次 parse 局限、Reku 自库 types 因驱动加载模块无法同进程解析——Reku
   自身由 t/ + lint 覆盖）。
