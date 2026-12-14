@@ -1,0 +1,52 @@
+use Test;
+use lib 'lib';
+use Reku::Parse;
+use Reku::SourceFiles;
+
+# v0.1.0 smoke：Core 三件套（Parse / SourceFiles）的地基断言。
+# 后续 fmt / lint / types 落地时各自补专项测试文件。
+
+# ---- Parse：AST + 定位辅助 ----
+my $p = Reku::Parse::parse(
+    "unit module Smoke;\nmy \$x = 1;\n# note\nsay \$x;\n", :name('smoke'));
+isa-ok $p.ast, RakuAST::CompUnit, 'parse 产出 RakuAST::CompUnit';
+ok $p.nodes.elems > 0, "节点带 origin（{$p.nodes.elems} 个）";
+is $p.comments.elems, 1, '注释扫描恰好 1 条';
+ok $p.comments[0].own-line, '行首注释 own-line=True';
+
+# text-of / line-of
+my $decl = $p.nodes.first({ .^name eq 'RakuAST::VarDeclaration::Simple' });
+ok $decl.defined, '找到 my $x 声明节点';
+is $p.text-of($decl), 'my $x = 1', 'text-of 取回声明原文';
+is $p.line-of($decl.origin.from), 1, 'line-of 0 基行号 = 1';
+
+# forget-packages：同进程二次解析同文件不撞 Redeclaration（raku-pm 1.8.0 三修全带）
+lives-ok {
+    Reku::Parse::parse($p.text, :name('again'));
+}, '同进程二次解析同一 unit module 不撞 Redeclaration';
+
+# forget-names：摘例程（驱动场景）；摘自己用的 parse 之前先验证摘别的
+lives-ok {
+    Reku::Parse::forget-names(());   # 空表 no-op
+}, 'forget-names 空表 no-op';
+
+# 字面量保护：字符串里的 # 不是注释
+my $lit-src = qq:to/RAKU/;
+my \$s = "a#b";
+say \$s;
+RAKU
+my $lp = Reku::Parse::parse($lit-src, :name('lit'));
+is $lp.comments.elems, 0, '字符串里的 # 不算注释（literal 标记）';
+ok $lp.has-literal($lp.text.index('#'), $lp.text.index('#') + 1),
+    'has-literal 认出字符串内的字符';
+
+# ---- SourceFiles ----
+my $root = $*PROGRAM.parent.parent;
+my @f = Reku::SourceFiles.discover($root);
+ok @f.elems >= 3, "discover 找到 {@f.elems} 个源文件（>=3）";
+ok @f.map(*.basename).contains('Reku.rakumod'), '含 lib/Reku.rakumod';
+my $sf = Reku::SourceFiles.source-file("x.rakumod".IO);
+ok $sf, 'source-file 认 .rakumod';
+nok Reku::SourceFiles.source-file("x.txt".IO), 'source-file 拒 .txt';
+
+done-testing;

@@ -1,0 +1,13 @@
+# Changes
+
+## 0.1.0 - 2026-12-14
+
+- 首个里程碑：**Core 地基**（从 raku-pm 提取，raku-pm 保留自己的副本、两边不互相依赖）：
+  - `Reku::SourceFiles`：源文件发现（统一口径）；
+  - `Reku::Parse`：文本 → RakuAST + forget-packages（同进程重复解析不撞
+    Redeclaration，raku-pm 1.8.0 实测三修全带：unit 作用域、非 GLOBAL 的
+    Stash 导航、our sub 带包上下文）+ origin/字面量/注释/行列定位辅助；
+  - `Reku::Comment`：注释定位值对象。
+- t/01-basic.rakutest 15 断言全绿（parse/定位/forget/字面量保护/discover）。
+- 定位：Raku 语言的静态工具集（RakuPM 管包、Reku 管语言，语义正交）。
+  路线图：fmt / lint 迁移 + types 渐进类型检查（见 README）。

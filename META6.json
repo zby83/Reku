@@ -1,0 +1,26 @@
+{
+  "api": "1",
+  "auth": "zef:skyter10086",
+  "authors": [
+    "skyter10086"
+  ],
+  "depends": {
+    "runtime": {
+      "requires": [
+      ]
+    }
+  },
+  "description": "Raku 语言静态工具集：解析/检查/格式化/渐进类型（渐进式改进项目）",
+  "license": "Artistic-2.0",
+  "name": "Reku",
+  "provides": {
+    "Reku": "lib/Reku.rakumod",
+    "Reku::Parse": "lib/Reku/Parse.rakumod",
+    "Reku::SourceFiles": "lib/Reku/SourceFiles.rakumod"
+  },
+  "raku": "6.d",
+  "test-depends": [
+    "Test"
+  ],
+  "version": "0.1.0"
+}
