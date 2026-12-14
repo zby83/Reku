@@ -1,0 +1,45 @@
+use Test;
+use lib 'lib';
+use Reku::Fmt;
+
+# v0.6.0：--staged 只处理 git 暂存区文件（预提交钩子用）。
+# 坑：方法默认带 *%_ 吸掉未知具名参数 —— Fmt.fmt 曾没有 :staged 形参，
+# CLI 传了也静默吞（fmt --staged 实际格式化全库 = 假绿），这里用行为断言钉死。
+
+plan 5;
+
+sub rm-rf(IO::Path:D $p) {
+    if $p.d {
+        for $p.dir -> $c { rm-rf($c) }
+        $p.rmdir;
+    }
+    elsif $p.e {
+        $p.unlink;
+    }
+}
+
+my $d = $*TMPDIR.add("reku-staged-{$*PID}-" ~ now.floor);
+$d.mkdir;
+LEAVE { try rm-rf($d) }
+
+my $a = $d.add('a.raku');
+my $b = $d.add('b.raku');
+$a.spurt("my  \$x=1;\n");
+$b.spurt("my  \$y=2;\n");
+
+run('git', '-C', $d.Str, 'init', '-q');
+run('git', '-C', $d.Str, 'add', 'a.raku');
+my $cached = run('git', '-C', $d.Str, 'diff', '--cached', '--name-only', :out)
+    .out.slurp(:close).trim;
+is $cached, 'a.raku', '夹具：git 暂存区只有 a.raku';
+
+my $r = Reku::Fmt.new.fmt($d, :quiet(True), :jobs(1), :staged(True));
+is $r<files>, 1, '--staged 只处理暂存区（1 / 2 个文件）';
+ok $r<results>[0]<path>.basename eq 'a.raku', '处理的是暂存文件 a.raku';
+ok !$r<results>[0]<error>.defined && $r<results>[0]<changed>,
+   'a.raku 被识别为待格式化（不是空跑）';
+
+my $all = Reku::Fmt.new.fmt($d, :quiet(True), :jobs(1));
+is $all<files>, 2, '阴性对照：不带 --staged 处理全部 2 个文件';
+
+done-testing;

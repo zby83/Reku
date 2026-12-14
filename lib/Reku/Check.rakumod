@@ -152,52 +152,50 @@ class Reku::Check::Checker {
 
     # --- 检查点 3：arg-type（无标注变量 → 有标注参数，含跨文件 stubs） -----
     method !check-args(--> Nil) {
-        # 本文件例程签名（位置参数类型）
-        my %sig-of;
+        # 本文件例程签名：multi 组 → 每个成员一个候选（此前 tail 只留最后一个
+        # 候选，multi 调用必误报——Duckula plan-query 实测）。
+        my %local-cands;   # "&f" => List of %(params => List-of-T)
         for @($!infer.symbols.subs) -> $s {
-            %sig-of{$s.name} = $s.param-types;
+            %local-cands{$s.name}.push: %( params => $s.param-types.List );
         }
         # 跨文件：stubs 的公开签名（multi 组 → 候选集；类型名字符串 → T）
-        my %stub-sig-of;
+        my %stub-cands;
         for @!stub-apis -> $api {
             for $api.sig-list -> $s {
                 if $s.is-multi {
-                    %stub-sig-of{$s.name} = $s.multi-candidates.map(-> %c {
-                        %c<params>.map(-> $tname {
+                    for $s.multi-candidates -> %c {
+                        %stub-cands{$s.name}.push: %( params => %c<params>.map(-> $tname {
                             $tname.defined
                               ?? Reku::Types::T.simple($tname) !! Nil
-                        }).List
-                    }).List;
+                        }).List );
+                    }
                 } else {
-                    %stub-sig-of{$s.name} = [ $s.param-list.map(-> $tname {
+                    %stub-cands{$s.name}.push: %( params => $s.param-list.map(-> $tname {
                         $tname.defined
                           ?? Reku::Types::T.simple($tname) !! Nil
-                    }).List ];
+                    }).List );
                 }
             }
         }
         my %seen;
-        self!walk-args($!parsed.ast, %seen, %sig-of, %stub-sig-of);
+        self!walk-args($!parsed.ast, %seen, %local-cands, %stub-cands);
     }
 
-    method !walk-args(RakuAST::Node:D $n, %seen, %sig-of, %stub-sig-of --> Nil) {
+    method !walk-args(RakuAST::Node:D $n, %seen, %local-cands, %stub-cands --> Nil) {
         return if %seen{$n.WHICH}++;
         if $n ~~ RakuAST::Call::Name {
             my $fname;
             try { $fname = $n.name.canonicalize; CATCH { default { Nil } } };
-            my $local = %sig-of{"&$fname"}:exists;
+            my $local = $fname.defined && (%local-cands{"&$fname"}:exists);
             # 跨文件：限定调用（Demo::pub）→ 按末段名查 stubs（v1 不验模块
             # 前缀——前缀验证等 use 语句解析，宁漏勿误先按名查）
             my $short = $fname.defined ?? $fname.split('::').tail !! '';
-            my $known-cross = $short ne '' && (%stub-sig-of{$short}:exists);
+            my $known-cross = $short ne '' && (%stub-cands{$short}:exists);
             my $cross = $known-cross;
             if $fname.defined && $fname ne 'return' && ($local || $cross) {
-                my @ptypes = $local ?? @( %sig-of{"&$fname"} )
-                                  !! @( %stub-sig-of{$short} );
+                my @cands = $local ?? @(%local-cands{"&$fname"})
+                                   !! @(%stub-cands{$short});
                 my $where = $local ?? "&$fname（本文件）" !! "&$short（依赖模块）";
-                # multi 组的 %stub-sig-of 值 = 候选列表（每候选是参数 T 列表）
-                my $is-multi = !$local && @ptypes.elems > 0
-                            && @ptypes[0] ~~ List;
                 # 逐个位置实参：Call::Name.args 是 ArgList
                 my @actual;
                 my $args = $n.args;
@@ -209,15 +207,15 @@ class Reku::Check::Checker {
                 for @actual.kv -> $i, $arg {
                     my $at = $!infer.infer-expr-public($arg);
                     next unless $at.defined;              # 推不出 → 放行
-                    if $is-multi {
+                    if @cands.elems > 1 {
                         # multi：任一候选的该位置标注被满足即通过（宁漏勿误：
                         # 候选全部标注可判且全不满足才报）
-                        my @cands = @ptypes.List;
                         my $any-ok = False;
                         my $all-judged = True;
-                        for @cands -> @cand {
-                            last if $i >= @cand.elems;
-                            my $pt = @cand[$i];
+                        for @cands -> %cand {
+                            my @cand-params = %cand<params>.List;
+                            last if $i >= @cand-params.elems;
+                            my $pt = @cand-params[$i];
                             unless $pt.defined {
                                 $all-judged = False;      # 某候选该位无标注 → 放行
                                 last;
@@ -228,10 +226,11 @@ class Reku::Check::Checker {
                         }
                         unless $any-ok || !$all-judged {
                             self!diag('E-ARG', $n,
-                              "实参 {$at.gist-str} 可能不满足 &$short 的任一"
+                              "实参 {$at.gist-str} 可能不满足 $where 的任一"
                             ~ "multi 候选（第 {$i + 1} 参数）");
                         }
                     } else {
+                        my @ptypes = @cands[0]<params>.List;
                         last if $i >= @ptypes.elems;
                         my $pt = @ptypes[$i];
                         next unless $pt.defined;              # 参数无标注 → 跳过
@@ -246,7 +245,7 @@ class Reku::Check::Checker {
             }
         }
         $n.visit-children(-> $c {
-            self!walk-args($c, %seen, %sig-of, %stub-sig-of)
+            self!walk-args($c, %seen, %local-cands, %stub-cands)
               if $c.defined && $c ~~ RakuAST::Node
         }) if $n.^find_method('visit-children');
     }

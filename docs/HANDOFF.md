@@ -72,6 +72,22 @@
 - 下一步 = 1.0.0 收口：全语料对拍回归强化 + 门禁体系（--staged 钩子接线）
   + 生产定型评估。
 
+## v0.6.0 已完成（2026-12-14）——1.0.0 门禁前夜
+
+- **语料回归可复现**：`raku tools/corpus-regress.raku`（默认 raku-pm+Duckula，
+  `--json` 落报告）。**实测 308 文件 types 双档 0 诊断 0 崩溃**。
+  ⚠ 0.5.0 的「333 文件零误报」不可复现：旧探针把解析失败静默吞了；
+  现口径「崩溃即失败」，本轮借此暴露并修掉 16 条误报。
+- 误报清零四类根因（详见 Changes 0.6.0）：父类格/原生互转、本地 multi
+  候选集、同名遮蔽放行、驱动绑 `$*PROGRAM`。
+- 预提交钩子：`raku tools/install-hooks.raku`（`reku lint --staged`，
+  `--remove` 卸载）；已在本仓库安装，坏文件实测阻断。
+- `Reku::Fmt` 补 `:staged`（此前被方法 `*%_` 静默吞掉 = 假绿）。
+- 验收：六套 119 断言全绿（15+36+30+22+11+5）。
+- 下一步 = Phase 5 LSP（远期）或直接 1.0.0 定型（剩余：fmt 的 unit module
+  二次 parse 局限、Reku 自库 types 因驱动加载模块无法同进程解析——Reku
+  自身由 t/ + lint 覆盖）。
+
 ## 环境（Windows + MSYS bash）
 
 - Rakudo Star 2026.11：`C:/rakudo/bin/raku.exe`（不在 PATH，全路径）

@@ -130,4 +130,67 @@ use Reku::Check::Baseline;
       '指纹以行内容为身份';
 }
 
+# ---- 零误报回归（1.0.0 语料：raku-pm + Duckula 实测 16 条全消） -------------
+{
+    # 内置父类格：Int 满足 Numeric（raku-pm HTTP.rakumod 实测）
+    my $src = q:to/RAKU/;
+class C {
+    has Numeric $.delay;
+    method m() { $.delay = 3 }
+}
+RAKU
+    is +Reku::Check::report($src, :name<fp-num>).List, 0,
+      'Int → Numeric 不误报（内置父类格）';
+    # 阴性对照：Int 不满足 Str（编译器不拦的变量间接赋值，检查器要抓）
+    my $src2 = q:to/RAKU/;
+my Str $x = 'a';
+my $v = 3;
+$x = $v;
+RAKU
+    is +Reku::Check::report($src2, :name<fp-num-neg>).List, 1,
+      '对照：Int → Str 仍报 E-ASSIGN';
+}
+{
+    # 本地 multi 组：按候选集匹配（Duckula plan-query 实测）
+    my $src = q:to/RAKU/;
+multi sub f(Int $x --> Int) { $x }
+multi sub f(Str $x --> Str) { $x }
+f(1);
+RAKU
+    is +Reku::Check::report($src, :name<fp-multi>).List, 0,
+      '本地 multi 调用不误报（候选集任一满足）';
+    # 阴性对照：Rat 不满足 Int/Str 任一候选（$r 无标注，编译器不拦，
+    # 正是本检查器要补的「变量间接传参」增量）
+    my $src2 = q:to/RAKU/;
+multi sub g(Int $x --> Int) { $x }
+multi sub g(Str $x --> Str) { $x }
+my $r = 1.5;
+g($r);
+RAKU
+    is +Reku::Check::report($src2, :name<fp-multi-neg>).List, 1,
+      '对照：multi 全候选不满足仍报 E-ARG';
+}
+{
+    # 同名不同标注（作用域遮蔽）→ 未知放行（raku-pm Lint.rakumod 实测）
+    my $src = q:to/RAKU/;
+my sub rel(IO::Path:D $io --> Str) { $io.Str }
+sub key(Str:D $file --> Str) { $file }
+class C {
+    method m(IO::Path $file --> Str) { rel($file) }
+}
+RAKU
+    is +Reku::Check::report($src, :name<fp-shadow>).List, 0,
+      '同名遮蔽变量 → 未知放行（不拿 tail 顶包）';
+}
+{
+    # 原生数值互转（int → uint32 运行时自动 coerce，实测通过）
+    my $src = q:to/RAKU/;
+sub rol(uint32 $x --> uint32) { $x }
+my int $i = 5;
+rol($i);
+RAKU
+    is +Reku::Check::report($src, :name<fp-native>).List, 0,
+      'int → uint32 不误报（原生互转）';
+}
+
 done-testing;

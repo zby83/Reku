@@ -207,8 +207,27 @@ DRIVER
 # %(path, formatted, changed, error)。error 定义（保真失败/解析失败/子进程
 # 崩溃）→ ok=False，绝不静默吞（防假绿）。
 # ---------------------------------------------------------------------------
+# git 暂存区（--staged 模式，预提交钩子用）。与 Lint 同款实现：
+# 需要 git 在 PATH；core.quotepath=false 防中文文件名被转义（静默漏查=假绿）。
+# ---------------------------------------------------------------------------
+my sub staged-files(IO::Path:D $dir --> List) {
+    my $p = try { run('git', '-C', $dir.Str, '-c', 'core.quotepath=false',
+                      'diff', '--cached', '--name-only', :out, :err) };
+    die "git 不可用（--staged 需要 git）" unless $p.defined && $p ~~ Proc;
+    die "git diff --cached 失败：{$p.err.slurp(:close).lines.head // '未知错误'}"
+      unless $p.exitcode == 0;
+    my @out;
+    for $p.out.slurp(:close).lines -> $rel {
+        next unless $rel.chars;
+        my $f = $dir.add($rel);
+        @out.push: $f if $f.f && Reku::SourceFiles.source-file($f);   # 已删除的暂存项自动跳过
+    }
+    @out.sort(*.absolute.Str).List
+}
+
 method fmt(FmtTarget $path, Bool :$quiet = False, Int :$jobs = 8,
-           Int :$indent = 4, Int :$width = 80 --> Hash) {
+           Int :$indent = 4, Int :$width = 80,
+           Bool :$staged = False --> Hash) {
     my @files;
     if $path ~~ Positional {
         @files = $path.map(*.absolute.IO).list;
@@ -217,6 +236,8 @@ method fmt(FmtTarget $path, Bool :$quiet = False, Int :$jobs = 8,
         my $root = $path.absolute.IO;
         die "路径不存在：{$root}" unless $root.e;
         @files = $root.d ?? Reku::SourceFiles.discover($root) !! ($root,);
+        # --staged：只处理 git 暂存区里的源文件（预提交钩子用）。
+        @files = staged-files($root) if $staged && $root.d;
     }
     $jobs = 8 unless $jobs > 0;          # 防御：batch(0) 会崩
     my @pre = $SOURCE-DIR.add('Reku/Fmt.rakumod').e

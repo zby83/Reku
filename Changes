@@ -1,5 +1,29 @@
 # Changes
 
+## 0.6.0 - 2026-12-14
+
+- **1.0.0 门禁前夜：语料回归工具 + 预提交钩子 + 16 条误报清零**（用户选定路线 A）：
+  - **`tools/corpus-regress.raku`**：raku-pm + Duckula 全语料 types 双档回归
+    （每文件一个子进程、波次并行、`--json` 报告；任一诊断/parse-error/崩溃
+    → exit 1）。**实测 308 文件双档 0 诊断 0 崩溃**（此前 Changes 0.5.0 的
+    「333 文件双档零误报」不可复现——旧探针把解析失败静默吞了，本轮改为
+    崩溃即失败，才暴露 16 条误报）。
+  - **误报清零（raku-pm 11 + Duckula 5 → 0）**，四类根因：
+    ① `accepts` 补内置父类格（Int→Numeric、Num→Real、CompUnit→Node…）与
+       原生数值互转（int→uint32，运行时自动 coerce 实测）；缺边方向=放行；
+    ② 本地 multi 组按**候选集**匹配（此前 %sig-of 用 tail 只留最后一个候选，
+       Duckula plan-query 必误报）；
+    ③ 同名变量遮蔽 → **未知放行**（此前 tail 顶包：finding-key 的 `Str:D $file`
+       顶掉 lint-one 的 `IO::Path $file`）；
+    ④ 子进程驱动绑定 `$*PROGRAM`（raku-pm 3 个 `use lib $*PROGRAM.parent…`
+       的 tools 文件此前全部解析失败）。
+  - **`tools/install-hooks.raku`**：pre-commit 钩子（`reku lint --staged --quiet`），
+    `--remove` 卸载。实测：暂存坏文件 → hook exit 1 阻断；暂存干净文件 → 放行。
+  - **`Reku::Fmt` 补 `:staged`**：方法默认 `*%_` 会**静默吞掉**未知具名参数——
+    CLI 传了 `--staged` 也格式化全库（假绿）。t/06 5 断言（含阴性对照）。
+  - 验收：六套 **119 断言全绿**（15+36+30+22+11+5）；语料回归 `latest.json`
+    记录在案（HEAD 见文件）。
+
 ## 0.5.1 - 2026-12-14
 
 - **fix(tests)：t/05 夹具的 `[ %(...) ]` 摊平坑**——`%()` 在数组字面量里处于

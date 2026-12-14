@@ -38,13 +38,31 @@ unit module Reku::Types;
 # 类型格节点
 # ---------------------------------------------------------------------------
 
-#| 原生类型 → 装箱对应体（accepts 归一用；box/unbox 自动，互赋合法）。
+#| 原生类型（含定宽）→ 装箱对应体（accepts 归一用；box/unbox 自动，互赋合法）。
 my %native-to-box = (
-    'int'  => 'Int',
-    'num'  => 'Num',
-    'str'  => 'Str',
-    'uint' => 'UInt',
+    'int'    => 'Int',
+    'num'    => 'Num',
+    'str'    => 'Str',
+    'uint'   => 'UInt',
+    'int8'   => 'Int',  'int16'  => 'Int',  'int32'  => 'Int',  'int64'  => 'Int',
+    'uint8'  => 'UInt', 'uint16' => 'UInt', 'uint32' => 'UInt', 'uint64' => 'UInt',
+    'num32'  => 'Num',  'num64'  => 'Num',
 );
+
+#| 内置类型父类表（静态格用；只收实测/文档确定的边，宁缺勿滥）。
+#| 缺的边方向是「放行」不是「误报」——accepts 只在能证明不兼容时才报。
+my %supertype-of =
+    'Int'     => <Numeric Real Cool Any Mu>,
+    'UInt'    => <Int Numeric Real Cool Any Mu>,
+    'Rat'     => <Rational Real Numeric Cool Any Mu>,
+    'Num'     => <Real Numeric Cool Any Mu>,
+    'Complex' => <Numeric Cool Any Mu>,
+    'Bool'    => <Int Numeric Real Cool Any Mu>,
+    'Str'     => <Cool Any Mu>,
+    'Cool'    => <Any Mu>,
+    'RakuAST::CompUnit' => <RakuAST::Node Any Mu>,
+    'RakuAST::Node'     => <Any Mu>,
+;
 
 #| 本文件 subset 声明表：名字 → 基类名 + 谓词已知标志。
 class Reku::Types::Subsets {
@@ -118,6 +136,12 @@ class Reku::Types::T {
         $tname = %native-to-box{$tname} // $tname;
         # 名义可比（含父类格方向 Int→Any 这类交给运行时确认的，v1 只做等名）：
         return True if $vname eq $tname;
+        # 内置父类格（Int ~~ Numeric、Num ~~ Real、CompUnit ~~ Node…）：
+        # 表只收确定的边，查不到就继续往下（放行方向，不误报）。
+        return True if $tname ∈ (%supertype-of{$vname} // ());
+        # 原生数值互转（int → uint32 等）：运行时自动 coerce（实测通过）
+        return True if (%native-to-box{$!name}:exists)
+                   && (%native-to-box{$target.name}:exists);
         # 定义度硬冲突（唯一 v1 拦截的不兼容形态）
         return False if $target.definite-flag eq 'D'
                      && $!definite-flag eq 'U';
@@ -162,9 +186,15 @@ class Reku::Types::Symbols {
     has Reku::Types::SubSym:D @.subs;
     has Reku::Types::Subsets:D $.subsets = Reku::Types::Subsets.new;
 
-    #| 按名字查变量（同名后者覆盖——Raku 本身禁重复 my，容错处理）。
+    #| 按名字查变量。同名多声明（不同作用域/不同标注）→ 未知（Nil）：
+    #| 作用域遮蔽时 tail 是错的（实测：finding-key 的 Str:D $file 顶掉了
+    #| lint-one 的 IO::Path $file → E-ARG 误报），宁漏勿误。
     method var(Str:D $name) {
-        @!vars.grep(*.name eq $name).tail
+        my @m = @!vars.grep(*.name eq $name);
+        return Nil unless @m.elems;
+        my @kinds = @m.map({ .type.defined ?? .type.gist-str !! '<untyped>' }).unique;
+        return Nil if @kinds.elems > 1;
+        @m.tail
     }
 
     #| 按名查例程（"f" 或 "&f" 均可）。

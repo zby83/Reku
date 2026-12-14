@@ -1,2 +1,5 @@
 # Rakudo precompiled bytecode
 .precomp/
+
+# 语料回归报告（每次运行生成，见 tools/corpus-regress.raku --json）
+tools/corpus-regress/latest.json
