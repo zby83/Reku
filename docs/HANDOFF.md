@@ -35,6 +35,19 @@
   `my Int:D $d;` 裸声明本身是编译错（:D 必须带初始化器）。
 - 下一步 = Phase 2：检查器（五检查点 + 三档 + baseline），错误码体系。
 
+## Phase 2 已完成（2026-12-14，v0.3.0）
+
+- `lib/Reku/Check.rakumod`：Diag（错误码+1基行列）+ E-ASSIGN/E-RET/E-ARG
+  三检查点（no-method 推 Stubs、multi-no-match 推 Phase 3——编译期已拦
+  「已知签名+异型直接实参」，检查器增量在**变量间接传参**）。
+- `Reku::Check::Baseline`：棘轮快排（指纹=code|行内容，行号漂移免疫）。
+- 三档：default/strict（VarSym.annotated 区分标注 vs 推断）/strict-all。
+- 验收：t/03 24 断言（含 EVAL 真跑对拍）；321 文件双档零误报。
+- 坑新知：`:@array` 传 `has @.x` 摊成 pairs（必须 `:param-types(@list)`
+  显式命名）；`!%h{k}:exists` 优先级坑（赋值再取非）。
+- 下一步 = Phase 3：Stubs + typecache（跨文件签名 + multi-no-match +
+  strict-all + no-method 方法存在性）。
+
 ## 环境（Windows + MSYS bash）
 
 - Rakudo Star 2026.11：`C:/rakudo/bin/raku.exe`（不在 PATH，全路径）

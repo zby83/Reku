@@ -17,11 +17,13 @@
     "Reku": "lib/Reku.rakumod",
     "Reku::Parse": "lib/Reku/Parse.rakumod",
     "Reku::SourceFiles": "lib/Reku/SourceFiles.rakumod",
-    "Reku::Types": "lib/Reku/Types.rakumod"
+    "Reku::Types": "lib/Reku/Types.rakumod",
+    "Reku::Check": "lib/Reku/Check.rakumod",
+    "Reku::Check::Baseline": "lib/Reku/Check/Baseline.rakumod"
   },
   "raku": "6.d",
   "test-depends": [
     "Test"
   ],
-  "version": "0.2.0"
+  "version": "0.3.0"
 }

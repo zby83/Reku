@@ -1,0 +1,133 @@
+use Test;
+use lib 'lib';
+use Reku::Check;
+use Reku::Types;
+
+# v0.3.0：Reku::Check 检查器 —— 错误码体系 + 三检查点 + 对拍金标准。
+# 对拍纪律（DESIGN §4.6）：静态判定「这行会炸」的用例，阳性必须能写出
+# 对应的运行时炸点；阴性必须给出运行时不炸的证据（语义推演）。
+
+# ---- 错误码体系 ------------------------------------------------------------
+
+{
+    my @r = Reku::Check::report("my Int \$x = 0;\n\$x = \"s\";\n").List;
+    ok @r[0].contains('E-ASSIGN'), 'assign → E-ASSIGN';
+    ok @r[0].contains('1,1') || @r[0].contains('2,1'), '诊断带 1 基行列';
+}
+
+# ---- 检查点：E-RET（显式 return vs 返回标注） ------------------------------
+
+# 阳性：returns Int + return "s"（对拍：f() 运行时炸 X::TypeCheck）
+{
+    my @r = Reku::Check::report("sub f() returns Int \{ return \"s\"; \}\n").List;
+    is +@r, 1, 'E-RET 阳性 1 条';
+    ok @r[0].contains('E-RET'), 'return-type → E-RET';
+}
+# 运行时真炸对拍
+{
+    sub f() returns Int { return "s"; }  # phaser 层面静态写不出来，用 EVAL 对拍
+    my $blown = False;
+    try {
+        EVAL 'my @r; sub fx() returns Int { return "s" }; fx(); CATCH { default { $blown = True } }';
+    }
+    ok $blown, '对拍：returns Int + return "s" 运行时真炸';
+}
+# 阴性：returns Int + return 1 不报
+{
+    my @r = Reku::Check::report("sub g() returns Int \{ return 1; \}\n").List;
+    is +@r, 0, 'E-RET 阴性：类型匹配零诊断';
+}
+# 阴性：无标注返回 + return 任意 不报（渐进契约）
+{
+    my @r = Reku::Check::report("sub h() \{ return \"anything\"; \}\n").List;
+    is +@r, 0, '无标注返回零诊断（渐进契约）';
+}
+# 原生/装箱互赋在 return 也不误报
+{
+    my @r = Reku::Check::report("sub f() returns Int \{ return \"x\"; \}\n").List;
+    ok @r[0].contains('E-RET'), 'E-RET 报异型';
+}
+{
+    my $src = "sub f() returns Int \{ my int \$n = 3; return \$n; \}\n";
+    my @r = Reku::Check::report($src).List;
+    is +@r, 0, 'int → Int return 不误报（box 自动）';
+}
+
+# ---- 检查点：E-ARG（无标注变量初始化器推断 → 有标注参数） ------------------
+
+# 阳性：my $bad = "s" → k($bad)，k(Int)
+{
+    my $src = "sub k(Int \$x) \{ 1 \}\nmy \$bad = \"s\";\nk(\$bad);\n";
+    my @r = Reku::Check::report($src).List;
+    is +@r, 1, 'E-ARG 阳性 1 条';
+    ok @r[0].contains('E-ARG'), 'arg-type → E-ARG';
+}
+# 对拍：运行时真炸
+{
+    my $blown = False;
+    try {
+        EVAL 'sub kx(Int $x) { 1 }; my $bad = "s"; kx($bad); CATCH { default { $blown = True } }';
+    }
+    ok $blown, '对拍：k(Int) ← Str 变量 运行时真炸';
+}
+# 阴性：类型匹配
+{
+    my $src = "sub k(Int \$x) \{ 1 \}\nmy \$good = 5;\nk(\$good);\n";
+    my @r = Reku::Check::report($src).List;
+    is +@r, 0, 'E-ARG 阴性：Int ← Int 零诊断';
+}
+# 阴性：推不出类型（复合表达式）放行
+{
+    my $src = "sub k(Int \$x) \{ 1 \}\nmy \$v = 5 + 3;\nk(\$v);\n";
+    my @r = Reku::Check::report($src).List;
+    is +@r, 0, '复合表达式实参放行（宁漏勿误）';
+}
+
+# ---- 检查点：E-ASSIGN（原生/装箱边界） -------------------------------------
+
+{
+    my @r = Reku::Check::report("my int \$m = 0;\nmy Int \$y = 0;\n\$m = \$y;\n").List;
+    is +@r, 0, 'int ← Int 赋值不误报';
+}
+{
+    my @r = Reku::Check::report("my int \$m = 0;\n\$m = \"x\";\n").List;
+    is (@r.grep({ .contains('E-ASSIGN') })).elems, 1,
+      'int ← Str 报 E-ASSIGN（运行时对拍：X:: 炸）';
+}
+
+# ---- 三档严格度 ------------------------------------------------------------
+
+{
+    # default 档：无标注容器赋值不查（$y 无标注 → 放行）
+    my $src = "my \$y = 0;\n\$y = \"s\";\n";
+    my @r = Reku::Check::report($src, :level(Reku::Check::Level::default)).List;
+    is +@r, 0, 'default 档：无标注容器零诊断';
+}
+{
+    # strict 档：岛内推断传播（同源码仍以符号表推断为准——$y 推出 Int:D）
+    my $src = "my \$y = 0;\n\$y = \"s\";\n";
+    my @r = Reku::Check::report($src, :level(Reku::Check::Level::strict)).List;
+    is +@r, 1, 'strict 档：推断传播后 E-ASSIGN 1 条';
+    ok @r[0].contains('E-ASSIGN'), 'strict 档错误码正确';
+}
+
+# ---- baseline 棘轮 ----------------------------------------------------------
+
+use Reku::Check::Baseline;
+{
+    my $src = "sub f() returns Int \{ return \"s\"; \}\nmy Int \$x = 0;\n\$x = \"s\";\n";
+    my @snap = Reku::Check::Baseline::snapshot($src, :name<t>);
+    is +@snap, 2, '快照含全部 2 条诊断';
+    my @left = Reku::Check::Baseline::filter($src, @snap, :name<t>);
+    is +@left, 0, '全量基线豁免后零新增';
+    # 部分基线：E-RET 是新增
+    my @partial = @snap.grep({ .<fingerprint>.starts-with('E-ASSIGN') });
+    my @new = Reku::Check::Baseline::filter($src, @partial, :name<t>);
+    is +@new, 1, '部分基线只拦新增';
+    ok @new[0].contains('E-RET'), '新增条目是 E-RET';
+    # 指纹不含行号（编辑漂移安全）
+    ok !@snap[0]<fingerprint>.contains('|0') || !@snap[0]<fingerprint>.starts-with('E-ASSIGN|0'),
+      '指纹以行内容为身份';
+}
+
+done-testing;

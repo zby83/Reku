@@ -12,6 +12,8 @@
 | `Reku::SourceFiles` | 源文件发现（lib/bin/t/tools/xt + 根散落，统一口径） | ✅ |
 | `Reku::Parse` | 文本 → RakuAST（含同进程重复解析不撞包的 forget 机制、origin/字面量/注释/行列定位） | ✅ |
 | `Reku::Types` | 渐进类型检查 v1：符号表 + 类型格 + 字面量推断 + `reveal`（赋值兼容检查，宁漏勿误） | ✅ v0.2.0 |
+| `Reku::Check` | 检查器：Diag 错误码 + E-ASSIGN/E-RET/E-ARG 三检查点 + 三档严格度 | ✅ v0.3.0 |
+| `Reku::Check::Baseline` | 基线棘轮（指纹=错误码+行内容；存量豁免只拦新增） | ✅ v0.3.0 |
 
 ## 路线图（对齐 mypy 的 Raku 版）
 

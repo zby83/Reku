@@ -141,6 +141,9 @@ class Reku::Types::VarSym {
     #| 标注里的 :D/:U 已折进 type；这里记未标定义度时声明是否带值初始化
     #| （推断用）。
     has Bool:D $.initialized = False;
+    #| 类型来自显式标注（True）还是初始化器推断（False）——
+    #| default 档只拿 annotated=True 的当赋值约束（DESIGN 三档语义）。
+    has Bool:D $.annotated = False;
 }
 
 #| 一个例程符号：名（"&f" 形态）、签名参数类型、返回标注。
@@ -178,6 +181,8 @@ class Reku::Types::Symbols {
 #| 推断器：源码 → (Symbols, reveal 行列表)。
 class Reku::Types::Infer {
     has Reku::Parsed:D $.parsed is required;
+    #| strict 档：无标注但已推断出类型的容器也当赋值约束（岛内传播）。
+    has Bool:D $.strict-infer = False;
     has Reku::Types::Symbols $!symbols;
     has @.reveals;   # { :line(Int), :name(Str), :kind(Str), :type(T) }
 
@@ -271,7 +276,8 @@ class Reku::Types::Infer {
         my $sym = Reku::Types::VarSym.new(
           :$name, :type($t // $inferred // Reku::Types::T.unknown),
           :scope($d.scope), :$line,
-          :initialized($init.defined.Bool));
+          :initialized($init.defined.Bool),
+          :annotated($t.defined.Bool));
         $!symbols.vars.push($sym) unless $d.name.starts-with('$=');
         # reveal：有标注（或推出来了）就揭示
         if ($t // $inferred // Nil).defined
@@ -310,10 +316,13 @@ class Reku::Types::Infer {
             self!reveal($s, "&$name", 'return', $ret);
         }
         $!symbols.subs.push: Reku::Types::SubSym.new(
-          :name("&$name"), :$line, :@ptypes, :return-type($ret // Nil));
+          :name("&$name"), :$line, :param-types(@ptypes.List),
+          :return-type($ret // Nil));
     }
 
     # --- 赋值点 -----------------------------------------------------------
+    # $strict-infer：strict 档下无标注但初始化器已推断出类型的容器也当约束
+    # （岛内传播，DESIGN §4.4 三档）。default 档只查显式标注。
     method !on-assignment(RakuAST::ApplyInfix $n --> Nil) {
         my $lhs = $n.left;
         my $rhs = $n.right;
@@ -321,6 +330,10 @@ class Reku::Types::Infer {
         return unless $lhs-name.defined;
         my $sym = $!symbols.var($lhs-name);
         my $lt = $sym.defined ?? $sym.type !! Nil;
+        # default 档：类型必须来自显式标注（annotated）才当约束；
+        # strict 档：初始化器推断的也当（岛内传播）
+        return if $sym.defined && !$sym.annotated && !$!strict-infer;
+        return if $sym.defined && !$sym.type.defined;          # 保险
         my $rt = self!infer-expr($rhs);
         my $line = self!line($n);
         if $lt.defined && $rt.defined && !$lt.is-unknown {
@@ -335,6 +348,8 @@ class Reku::Types::Infer {
         return unless $lhs-name.defined;
         my $sym = $!symbols.var($lhs-name);
         my $lt = $sym.defined ?? $sym.type !! Nil;
+        return if $sym.defined && !$sym.annotated && !$!strict-infer;
+        return if $sym.defined && !$sym.type.defined;
         my $rt = self!infer-expr($assignee);
         if $lt.defined && $rt.defined && !$lt.is-unknown {
             my $ok = $rt.accepts($lt, self!subsets);
@@ -440,6 +455,12 @@ class Reku::Types::Infer {
     #| reveal 输出行（file:line 的 1 基行号 + 类型）。
     #| 去重：参数目标同时生成 VarDeclaration::Simple（实测），参数会以
     #| param + var 两个 kind 各 reveal 一次——已有 param 条目的 var 去掉。
+    #| reveals 原始条目（Check 检查点直接消费）。
+    method reveals(--> List) { @!reveals.List }
+
+    #| 表达式推断（公开转发——Check 的 return-type / arg-type 检查点用）。
+    method infer-expr-public($node) { self!infer-expr($node) }
+
     method reveal-lines(--> List) {
         my %has-param = @!reveals.grep({ .<kind> eq 'param' })
             .map({ "$_<line>|$_<name>" }).Set;

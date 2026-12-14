@@ -1,5 +1,28 @@
 # Changes
 
+## 0.3.0 - 2026-12-14
+
+- **Phase 2：检查器**（DESIGN §4.4 五检查点的编译器增量部分）：
+  - `Reku::Check`：Diag 体系（错误码 + 1 基行列 + 消息）+ 三检查点——
+    `E-ASSIGN`（赋值兼容，复用 Infer reveal 流）/ `E-RET`（显式 return vs
+    返回标注）/ `E-ARG`（无标注变量初始化器推断 → 有标注参数）；
+    no-method v1 不做（方法存在性查无类型上下文误报率不可控，等 Stubs）；
+    multi-no-match 推 Phase 3。
+  - **关键事实**：RakuAST 编译期已拦「已知签名+异型直接实参」（Calling
+    k(Str) will never work）——arg-type 增量在编译器不查的**变量间接传参**。
+  - 三档：default（只查显式标注岛）/ strict（初始化器推断岛内传播，
+    `VarSym.annotated` 区分类型来源）/ strict-all（Phase 3）。
+  - `Reku::Check::Baseline`：棘轮（指纹=错误码|行内容，不含行号防编辑漂移；
+    存量豁免只拦新增）。
+  - `:@array` 传 `has @.x` 摊平成 pairs 的坑（param-types 丢了）——
+    必须 `:param-types(@list)` 显式命名（raku-pm `[ %(...) ]` Pair 坑近亲）。
+- 对拍金标准（DESIGN §4.6）：E-RET / E-ARG 阳性用例 EVAL 真跑验证运行时
+  炸点（X::TypeCheck / dispatch 炸），阴性给语义证据。
+- 验收：t/03 24 断言全绿；321 文件（Reku+duckula+raku-pm）默认档 + strict
+  档双档零误报。
+- 用户采纳：原生类型归一（int/num/str/uint → 装箱体防误报，揭示保留原生
+  名如实展示，`2f6f485`）；「局部变量建议 my int」规则排 Phase 2 lint。
+
 ## 0.2.0 - 2026-12-14
 
 - **Phase 0 完成**（`5518902`）：RakuAST 类型节点 API 探测——探针
