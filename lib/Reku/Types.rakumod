@@ -38,6 +38,14 @@ unit module Reku::Types;
 # 类型格节点
 # ---------------------------------------------------------------------------
 
+#| 原生类型 → 装箱对应体（accepts 归一用；box/unbox 自动，互赋合法）。
+my %native-to-box = (
+    'int'  => 'Int',
+    'num'  => 'Num',
+    'str'  => 'Str',
+    'uint' => 'UInt',
+);
+
 #| 本文件 subset 声明表：名字 → 基类名 + 谓词已知标志。
 class Reku::Types::Subsets {
     has %!table;   # Str => %(:base(Str), :refined(Bool))
@@ -103,6 +111,11 @@ class Reku::Types::T {
         return True if self.is-unknown || $target.is-unknown;
         my $vname = $subs.base-of($!name) // $!name;
         my $tname = $subs.base-of($target.name) // $target.name;
+        # 原生类型与装箱对应体自动 box/unbox，互相赋值合法（2026-12-14 实测：
+        # my Int $y = 0; my int $n = 3; $y = $n / $n = $y 全通过）——
+        # 把 int/num/str 归一到 Int/Num/Str 再比，否则误报（违反宁漏勿误）
+        $vname = %native-to-box{$vname} // $vname;
+        $tname = %native-to-box{$tname} // $tname;
         # 名义可比（含父类格方向 Int→Any 这类交给运行时确认的，v1 只做等名）：
         return True if $vname eq $tname;
         # 定义度硬冲突（唯一 v1 拦截的不兼容形态）

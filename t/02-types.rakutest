@@ -146,4 +146,31 @@ use Reku::Types;
     like $assign, /'%h'/, 'ApplyPostfix 左值（%h<key>）赋值点可揭示';
 }
 
+# ---- 原生/装箱互赋（box/unbox 自动，不误报；异型照拦） ---------------------
+
+{
+    my $src = "my Int \$y = 0;\nmy int \$n = 3;\n\$y = \$n;\n";
+    my @r = Reku::Types::reveal($src).List;
+    my ($assign) = @r.grep(/'(assign)'/);
+    unlike $assign, /'⚠'/, 'Int ← int 不误报（box/unbox 自动）';
+}
+{
+    my $src = "my int \$m = 0;\nmy Int \$y = 0;\n\$m = \$y;\n";
+    my @r = Reku::Types::reveal($src).List;
+    my ($assign) = @r.grep(/'(assign)'/);
+    unlike $assign, /'⚠'/, 'int ← Int 不误报（unbox 自动）';
+}
+{
+    # 运行时真值对拍：int ← Str 真炸（X::），检查器必须拦
+    my $src = "my int \$m = 0;\n\$m = \"x\";\n";
+    my @r = Reku::Types::reveal($src).List;
+    my ($assign) = @r.grep(/'(assign)'/);
+    like $assign, /'⚠'/, 'int ← Str 报不兼容（对拍：运行时真炸）';
+}
+{
+    # 原生类型揭示保留原样（int 不冒充 Int——语义如实）
+    my @r = Reku::Types::reveal("my int \$n = 3;\n").List;
+    like @r[0], /'= int'/, '原生类型揭示为 int（不归一展示）';
+}
+
 done-testing;
