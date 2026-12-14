@@ -5,9 +5,22 @@
 ## 项目状态（2026-12-14）
 
 - **Reku v0.1.0**：Core 地基已交付并推送。
-- HEAD = `3de1862`（docs 三件套提交；本地 = gitee 主仓 = github 镜像，已核对一致）。
-- github 镜像 `zby83/Reku` 已推送同步（ls-remote = HEAD=3de1862；GitHub 仓库名
+- HEAD = `36fedb7`（docs 三件套提交；本地 = gitee 主仓 = github 镜像，已核对一致）。
+- github 镜像 `zby83/Reku` 已推送同步（ls-remote = HEAD=36fedb7；GitHub 仓库名
   大小写不敏感，访问地址带不带 Reku/reku 大小写都指向同一仓）。
+
+## Phase 0 已完成（2026-12-14）
+
+- 探针 `tools/probes/type-api-probe.raku` 全绿（6 段），输出存档
+  `tools/probes/README-type-api-probe-output.txt`，结论笔记 `docs/phase0-notes.md`。
+- 核心定论：参数/变量类型提取 API 面完备（Type::Simple/Definedness/Subset
+  三形态 + where/default/container-type）；赋值判断走 `.infix ~~ Assignment`；
+  方法接收者链在 `ApplyPostfix.operand`；`~~` 可当类型格比较器但基类~~subset
+  会抛 X::（subset 必须走结构比较）；`::('RakuAST::Xxx')` 动态查找失效（G1）、
+  try 块内表达式 sink 丢值（G2）、类级 `.can` 有 ≠ 实调有效（G3）——
+  三坑已入笔记 §0。
+- 下一步 = Phase 1：`Reku::Types`（Symbols + Types + Infer + `--reveal`），
+  落地清单见 phase0-notes.md §7。
 
 ## 环境（Windows + MSYS bash）
 

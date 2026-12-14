@@ -2,9 +2,10 @@
 
 > 配套设计见 `DESIGN.md`。每阶段独立可用，交付即验证。
 
-## Phase 0：RakuAST 类型节点 API 探测（半天）
+## Phase 0：RakuAST 类型节点 API 探测（半天）✅ 已完成（2026-12-14）
 
-**产出**：API 对照笔记（`docs/phase0-notes.md`），验证清单：
+产出 `docs/phase0-notes.md` + `tools/probes/type-api-probe.raku`（全绿）
++ 输出存档。原始验证清单（六项全部有定论，失败点登记见 notes §6）：
 - `RakuAST::Parameter.type` 能否静态拿参数标注（含 :D/:U 后缀、subset）
 - `RakuAST::VarDeclaration::Simple` 的 type/约束/initalizer 形态
 - `RakuAST::ApplyInfix` 赋值左右侧、`Call::Method` 接收者链提取
