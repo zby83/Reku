@@ -284,6 +284,21 @@ class Reku::Types::Infer {
             && !$d.name.starts-with('$=') {
             self!reveal($d, $name, 'var', $t // $inferred);
         }
+        # 【初始化器类型检查】有标注 + 初始化器（=）→ 值类型要满足标注
+        #（对拍：my Int $t = "s" 运行时真炸 X::TypeCheck::Binding）
+        if $t.defined && $init.defined
+            && $init ~~ RakuAST::Initializer::Assign && !$init.is-binding {
+            my $first;
+            $init.visit-children(-> $c {
+                if !$first.defined && $c ~~ RakuAST::Node { $first = $c }
+            });
+            my $rt = self!infer-expr($first);
+            if $rt.defined && !$rt.is-unknown {
+                my $ok = $rt.accepts($t, self!subsets);
+                self!reveal($d, $name, 'assign', $t, :$ok, :$rt)
+                  unless $ok;
+            }
+        }
     }
 
     # --- 例程声明 ---------------------------------------------------------

@@ -20,11 +20,17 @@
     "Reku::Types": "lib/Reku/Types.rakumod",
     "Reku::Check": "lib/Reku/Check.rakumod",
     "Reku::Check::Baseline": "lib/Reku/Check/Baseline.rakumod",
-    "Reku::Stubs": "lib/Reku/Stubs.rakumod"
+    "Reku::Stubs": "lib/Reku/Stubs.rakumod",
+    "Reku::Lint": "lib/Reku/Lint.rakumod",
+    "Reku::Fmt": "lib/Reku/Fmt.rakumod",
+    "Reku::Fmt::Source": "lib/Reku/Fmt/Source.rakumod",
+    "Reku::Fmt::Rules": "lib/Reku/Fmt/Rules.rakumod",
+    "Reku::Fmt::Rule": "lib/Reku/Fmt/Rule.rakumod",
+    "Reku::Distribution": "lib/Reku/Distribution.rakumod"
   },
   "raku": "6.d",
   "test-depends": [
     "Test"
   ],
-  "version": "0.4.0"
+  "version": "0.5.0"
 }

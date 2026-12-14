@@ -1,5 +1,28 @@
 # Changes
 
+## 0.5.0 - 2026-12-14
+
+- **Phase 4：fmt/lint 迁移 + reku CLI**：
+  - `Reku::Lint`（四规则 + 子进程波次 + baseline 棘轮 + --staged）、
+    `Reku::Fmt`（七规则 + 保真双检 + fmt 多文件 + --check/--write）、
+    `Reku::Distribution`（provides 扫描精选件）从 raku-pm 迁移（改名 +
+    依赖换 Reku::；lint-baseline 等行为同源）；
+  - `bin/reku.raku`：`reku check|fmt|lint|types`（check = lint 硬错误 +
+    fmt 全已格式化双阻断；fmt = raku-pm 语义 stdout/--check/--write；
+    types = 三档 + reveal + `.reku-baseline.json` 棘轮）；
+  - Types 补**初始化器类型检查**（`my Int $t = "s"` → E-ASSIGN——声明
+    初始化是独立于赋值语句的形态，此前漏查；运行时对拍 X::TypeCheck::Binding）。
+- **已知局限（如实登记）**：unit module + `our sub is export` 文件在同进程
+  内 format 不动点二次 parse 会撞 "already been exported"（编译器进程级
+  导出注册表，forget/EXPORT::ALL 清理均够不着——fmtchk14 实证）；影响
+  Reku 自库 3 个 unit module 文件的 fmt（raku-pm/Duckula 全 unit class
+  不受影响）。Source.parse-ast 已带 export 冲突检测 + forget + 重试
+  （当前不够，等 RakuAST 演进提供编译单元重置 API）。
+- 坑新知：`%h.kv.sort(*[0])` 把 kv 平铺项排序后**拆散**（Pair 不成对）——
+  必须 `.sort({ .key })` 保留 Pair；CLI parse-args 先 shift 子命令再取目录。
+- 验收：五套 106 断言全绿；333 文件双档零误报；reku lint/fmt/types/check
+  端到端跑通。
+
 ## 0.4.0 - 2026-12-14
 
 - **Phase 3：Stubs + typecache（跨文件类型流）**：

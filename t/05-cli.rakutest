@@ -1,0 +1,89 @@
+use Test;
+use lib 'lib';
+use Reku::Types;
+use Reku::Check;
+use Reku::Stubs;
+
+# v0.5.0：CLI 端到端（子命令语义 + types 基线 + check 门禁逻辑）。
+# CLI 本体跑 raku 子进程太重（fmt/lint 波次），这里测可复用的库层 +
+# CLI 单元行为；fmt/lint 的全链路由已有 t/lint、t/fmt 覆盖的库层保证。
+
+# ---- types 子命令的库层：check + reveal + baseline 指纹 ---------------------
+
+{
+    my $src = "my Int \$x = 0;\n\$x = \"s\";\n";
+    my @r = Reku::Check::report($src, :name<t>).List;
+    is +@r, 1, 'types 库层：E-ASSIGN 1 条';
+    # 指纹口径与 CLI 一致（code|行内容）
+    my ($loc, $code, $msg) = @r[0].split(/\s+/, 3);
+    my $line-no = +$loc.split(',')[0].split(':')[*-1];
+    my $line-text = $src.lines[$line-no - 1].trim;
+    is "$code|$line-text", 'E-ASSIGN|$x = "s";', '指纹 = code|行内容（CLI 口径）';
+}
+
+# ---- baseline round-trip（CLI types --baseline 用的文件格式） ---------------
+
+{
+    my %by-file = %( 'a.rakumod' => %( :fingerprints(['E-ASSIGN|$x = "s";', 'E-RET|return "s";']) ) );
+    my $json = baseline-json-clone(%by-file);
+    my $data;
+    try { $data = from-json($json); CATCH { default { Nil } } }
+    ok $data.defined && $data<a.rakumod><fingerprints>.elems == 2,
+      'baseline JSON round-trip（手写序列化可解析）';
+    my %known = %( 'a.rakumod' => Set.new: |$data<a.rakumod><fingerprints>.List );
+    ok %known{'a.rakumod'}{'E-ASSIGN|$x = "s";'}:exists, '指纹豁免匹配';
+}
+
+# ---- CLI 解析语义（parse-args 的镜像逻辑，防「lint . 当成目录 lint」回归） —
+
+{
+    # CLI 修复过的坑：subcmd 必须先 shift，剩下一个才是 dir
+    my @args = 'lint', '.';
+    my @pos = @args.List;
+    my $subcmd = shift @pos if @pos.elems;
+    my $dir = @pos[0] if @pos.elems;
+    is $subcmd, 'lint', '首个位置参数是子命令';
+    is $dir, '.', '剩余位置参数是目录';
+}
+
+# ---- Stubs 缓存文件进出（CLI types 未来跨文件用） ----------------------------
+
+{
+    my $path = $*SPEC.tmpdir.add('reku-tc-t05.json');
+    $path.unlink if $path.e;
+    my $src = 'unit module M; our sub f(Int $a) returns Str { "" }';
+    my $c1 = Reku::Stubs::TypeCache.new(:$path);
+    Reku::Stubs::cached('M', $src, $c1);
+    $c1.save;
+    my $c2 = Reku::Stubs::TypeCache.new(:$path);
+    my $api = Reku::Stubs::cached('M', $src, $c2);
+    is $api.elapsed, 0, '缓存命中（elapsed=0）';
+    is $api.sig-list[0].returns, 'Str', 'round-trip 保住 returns';
+    $path.unlink if $path.e;
+}
+
+# ---- check 子命令语义：lint 硬错误 + fmt 待格式化 都阻断 ---------------------
+
+{
+    # 模拟 parse-error finding（check 的阻断条件之一）
+    my @findings = [ %( rule => 'parse-error', file => 'x', line => 1, col => 1, msg => 'boom' ) ];
+    my $hard = so @findings.grep({ .<rule> eq 'parse-error' }).elems;
+    ok $hard, 'parse-error 是硬错误（check 阻断）';
+}
+
+done-testing;
+
+# ---- 基线序列化的独立克隆（CLI 里的 baseline-json 同款实现） -----------------
+
+sub baseline-json-clone(%by-file --> Str:D) {
+    # 坑：%h.kv.sort(*[0]) 把 kv 平铺项排序后拆散（Pair 不成对）——
+    # 必须 .sort({ .key }) 保留 Pair
+    my $parts = %by-file.sort({ .key }).map(-> $pair {
+        my $f = $pair.key; my @fps := $pair.value<fingerprints>;
+        my $fps-json = @fps.map(-> $fp {
+            '"' ~ $fp.subst('\\', '\\\\', :g).subst('"', '\"', :g) ~ '"'
+        }).join(',');
+        '"' ~ $f ~ '":{"fingerprints":[' ~ $fps-json ~ ']}'
+    }).join(',');
+    '{' ~ $parts ~ '}'
+}

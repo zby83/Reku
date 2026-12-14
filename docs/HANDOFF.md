@@ -59,6 +59,19 @@
 - 验收：t/04 22 断言（四套共 97）；325 文件双档零误报。
 - 下一步 = Phase 4：fmt/lint 迁移 + `reku` CLI + 门禁（ROADMAP §Phase 4）。
 
+## Phase 4 已完成（2026-12-14，v0.5.0）
+
+- 迁移落地：Reku::Lint / Reku::Fmt(/Source/Rules/Rule) / Reku::Distribution
+  （改名 + 依赖换 Reku::）；bin/reku.raku 四子命令。
+- Types 补初始化器类型检查（my Int $t = "s" → E-ASSIGN）。
+- **已知局限（勿当 bug 再查）**：unit module + is export 文件在同进程
+  format 不动点二次 parse 撞 "already been exported"（编译器进程级导出
+  注册表，forget/EXPORT::ALL 清理均不够——fmtchk14 实证）；raku-pm/
+  Duckula 全 unit class 不受影响；等 RakuAST 演进。
+- 验收：五套 106 断言；333 文件双档零误报；CLI 端到端通。
+- 下一步 = 1.0.0 收口：全语料对拍回归强化 + 门禁体系（--staged 钩子接线）
+  + 生产定型评估。
+
 ## 环境（Windows + MSYS bash）
 
 - Rakudo Star 2026.11：`C:/rakudo/bin/raku.exe`（不在 PATH，全路径）

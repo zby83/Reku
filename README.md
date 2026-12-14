@@ -15,6 +15,9 @@
 | `Reku::Check` | 检查器：Diag 错误码 + E-ASSIGN/E-RET/E-ARG 三检查点 + 三档严格度 | ✅ v0.3.0 |
 | `Reku::Check::Baseline` | 基线棘轮（指纹=错误码+行内容；存量豁免只拦新增） | ✅ v0.3.0 |
 | `Reku::Stubs` | 依赖模块公开 API 签名提取 + typecache（hash 未变免解析） | ✅ v0.4.0 |
+| `Reku::Lint` | 四规则静态检查（子进程波次 + baseline + --staged） | ✅ v0.5.0 |
+| `Reku::Fmt` | 格式化（七规则 + 保真双检；--check/--write/staged） | ✅ v0.5.0 |
+| `reku` CLI | `check/fmt/lint/types` 总入口（bin/reku.raku） | ✅ v0.5.0 |
 
 ## 路线图（对齐 mypy 的 Raku 版）
 

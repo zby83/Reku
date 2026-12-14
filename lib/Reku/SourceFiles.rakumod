@@ -1,20 +1,21 @@
 unit class Reku::SourceFiles;
 
+use Reku::Distribution;   # 扩展名唯一出处（原先靠加载链隐式可见，显式化）
+
 # =============================================================================
-# 源文件发现（Reku 的统一口径，fmt / lint / types 共用）：
-#   - lib/ bin/ t/ tools/ xt/ 递归（目录名单）
+# 源文件发现（唯一口径，lint 与 fmt 共用 —— 两套实现必然漂移）：
+#   - lib/ bin/ t/ tools/ xt/ 递归（硬编码目录名单，与既有 lint 行为完全一致）
 #   - 根目录散落的源码文件
-# 模块扩展名单独列（Raku 无统一 provides 出口可引用，这里即唯一出处；
-# 若未来做成发行版工具再考虑从 META6 provides 推导）。
+# 模块扩展名一律取 Reku::Distribution.module-extensions（provides 生成的
+# 同一出处；别再内联一份 —— ghost-provides.t 的静态守卫盯着呢）；
 # 测试/脚本扩展名（.raku .rakutest .t）是另一回事，单独列。
 #
-# 以 class + method 形式暴露（与 RakuPM 同一惯例：our sub 不进包 stash）。
+# 以 class + method 形式暴露（项目惯例：our sub 不进包 stash，一律
+# unit class + method；参照 Reku::Distribution.module-extensions 的类方法
+# 调用方式）。行为改动必须同步补 t/lint.t 与 t/fmt.t 两侧断言。
 # =============================================================================
 
-my @MODULE-EXTS = <.rakumod .rakumo .pm6 .pl6>;
-my @SOURCE-EXTS = (|@MODULE-EXTS, |<.raku .rakutest .t>);
-
-method module-extensions(--> List) { @MODULE-EXTS.List }
+my @SOURCE-EXTS = (|Reku::Distribution.module-extensions, |<.raku .rakutest .t>);
 
 method source-file(IO::Path:D $e --> Bool) {
     so @SOURCE-EXTS.first({ $e.basename.ends-with($_) })

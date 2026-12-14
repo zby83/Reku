@@ -220,7 +220,7 @@ sub section-infix-call(--> Nil) {
     say "\n--- ApplyPostfix（方法调用外壳）---";
     for nodes-of-type($p.ast, RakuAST::ApplyPostfix) -> $n {
         say "原文(行 " ~ line-of-pos($p, $n) ~ "): " ~ $p.text-of($n);
-        probe-methods($n, <operand postfix receiver>); 
+        probe-methods($n, <operand postfix receiver>);
         my $op = try $n.operand();
         say "  .operand = " ~ fmt-val($op);
         my @kids;

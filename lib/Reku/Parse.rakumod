@@ -256,19 +256,29 @@ sub forget-names-core(List:D $names --> List) {
         }
         my $inner = $parent{@parts.tail}.WHO;
         my $foreign = $inner.keys.first({
-            $_ ne 'EXPORT' && !.starts-with(any <& $ @ %>) && "$name\::$_" !(elem) $declared
+            $_ ne 'EXPORT' && !.starts-with(any <& $ @ %>) && "$name\\::$_" !(elem) $declared
         });
-        if $foreign.defined {
-            $inner<EXPORT>:delete;
+        # 【第 4 修（Reku 实测）】unit module + `our sub … is export` 的文件
+        # 二次解析会撞 "A symbol '&x' has already been exported"。残留点 =
+        # EXPORT::ALL::<&sym>（运行时经普通取值链够不着，EVAL 符号查找才
+        # 能拿到 Stash；对齐本函数既有 %stash-for 的 EVAL 模式）。
+        my $export-all;
+        try { $export-all = EVAL "{$name}::EXPORT::ALL::"; CATCH { default { Nil } } };
+        if $export-all.defined && $export-all ~~ Stash {
+            for $export-all.keys -> $k {
+                $export-all{$k}:delete if $k.starts-with('&');
+            }
         }
-        else {
-            $parent{@parts.tail}:delete;
-        }
+        $parent{@parts.tail}:delete unless $foreign.defined;
     }
     Nil
 }
 
 #| 便捷入口：文本 → Reku::Parsed（解析失败 die）。
-our sub parse(Str:D $text, Str:D :$name = '<input>' --> Reku::Parsed:D) is export {
+our sub parse(
+    Str:D $text,
+    Str:D :$name = '<input>',
+    --> Reku::Parsed:D
+) is export {
     Reku::Parsed.new(:$text, :$name)
 }
