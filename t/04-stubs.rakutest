@@ -1,0 +1,114 @@
+use Test;
+use lib 'lib';
+use Reku::Stubs;
+use Reku::Check;
+
+# v0.4.0：Reku::Stubs（签名提取 + typecache）+ Check 跨文件接线 + strict-all。
+
+my $dep-src = 'unit module Demo;
+our proto g(|) { * }
+multi g(Int $x) { 1 }
+multi g(Str $x) { 2 }
+our sub pub(Int $a, Str $b) returns Bool { True }
+sub priv() { 3 }
+class C {
+    method m(Int $v) returns Str { "s" }
+}
+';
+
+# ---- 签名提取 --------------------------------------------------------------
+
+{
+    my $api = Reku::Stubs::extract($dep-src, :module<Demo>);
+    is $api.sig-list.elems, 2, '公开面 = pub + g 组（priv/方法 v1 口径外）';
+    my ($pub) = $api.sig-list.grep({ .name eq 'pub' });
+    is $pub.param-list.elems, 2, 'pub 两个位置参数';
+    is $pub.param-list[0], 'Int', 'pub 第 1 参数 Int';
+    is $pub.param-list[1], 'Str', 'pub 第 2 参数 Str';
+    is $pub.returns, 'Bool', 'pub 返回标注 Bool';
+    my ($g) = $api.sig-list.grep({ .name eq 'g' });
+    ok $g.is-multi, 'g 是 multi 组';
+    is $g.multi-candidates.elems, 2, 'g 组 2 实候选（proto 组头过滤后 Int+Str）';
+}
+
+# ---- 跨文件 E-ARG ----------------------------------------------------------
+
+{
+    my $api = Reku::Stubs::extract($dep-src, :module<Demo>);
+    # caller: 无标注变量（推断 Str）→ Demo::pub 的 Int 参数
+    my $caller = "my \$bad = \"s\";\nDemo::pub(\$bad, \"ok\");\nDemo::pub(5, \"ok\");\n";
+    my @r = Reku::Check::report($caller, :name<caller>,
+      :stubs([$api])).List;
+    is +@r, 1, '跨文件 E-ARG 阳性 1 条';
+    ok @r[0].contains('E-ARG'), '跨文件 arg-type → E-ARG';
+    ok @r[0].contains('pub'), '消息指认 pub';
+    # 对拍：运行时真炸
+    my $blown = False;
+    try {
+        EVAL 'use lib "lib"; my $bad = "s"; Demo::pub($bad, "ok") if False; CATCH { default { } }';
+        # 直接真跑（Demo 未安装，用内联等价签名对拍）
+        EVAL 'sub px(Int $a, Str $b) { True }; my $bad = "s"; px($bad, "ok"); CATCH { default { $blown = True } }';
+    }
+    ok $blown, '对拍：pub(Int) ← Str 变量 运行时真炸';
+}
+
+# ---- multi 组跨文件（E-ARG 用候选集匹配任一候选） ---------------------------
+
+{
+    my $api = Reku::Stubs::extract($dep-src, :module<Demo>);
+    # g(Int|Str) 组：Int 实参 / Str 实参都合法（匹配候选）→ 不报
+    my $caller = "Demo::g(5);\nDemo::g(\"s\");\n";
+    my @r = Reku::Check::report($caller, :stubs([$api])).List;
+    is +@r, 0, 'multi 组：Int/Str 实参各匹配候选，零诊断';
+    # Rat 实参 → 无候选匹配 → 报
+    my $caller2 = "Demo::g(1.5);\n";
+    my @r2 = Reku::Check::report($caller2, :stubs([$api])).List;
+    is +@r2, 1, 'multi 组：Rat 实参无候选匹配 → E-ARG';
+}
+
+# ---- 缓存 ------------------------------------------------------------------
+
+{
+    my $path = $*SPEC.tmpdir.add('reku-tc-t04.json');
+    $path.unlink if $path.e;
+    my $c1 = Reku::Stubs::TypeCache.new(:$path);
+    my $api1 = Reku::Stubs::cached('Demo', $dep-src, $c1);
+    ok $api1.elapsed > 0, '首跑有解析耗时';
+    $c1.save;
+    my $c2 = Reku::Stubs::TypeCache.new(:$path);
+    my $api2 = Reku::Stubs::cached('Demo', $dep-src, $c2);
+    is $api2.elapsed, 0, '缓存命中 elapsed=0（免解析）';
+    is $api2.sig-list.elems, 2, '缓存重建签名数一致';
+    my ($pub2) = $api2.sig-list.grep({ .name eq 'pub' });
+    is $pub2.returns, 'Bool', '缓存 round-trip 保住 returns';
+    # hash 变 → 重解析
+    my $src2 = $dep-src.subst('returns Bool', 'returns Int');
+    my $api3 = Reku::Stubs::cached('Demo', $src2, $c2);
+    my ($pub3) = $api3.sig-list.grep({ .name eq 'pub' });
+    is $pub3.returns, 'Int', 'hash 变化 → 新签名生效';
+    $path.unlink if $path.e;
+}
+
+# ---- strict-all：W-STRICT --------------------------------------------------
+
+{
+    my $src = "sub noannot(\$a, \$b) \{ 1 \}\nsub annotated(Int \$x) returns Bool \{ True \}\n";
+    my @r = Reku::Check::report($src, :level(Reku::Check::Level::strict-all)).List;
+    is (@r.grep({ .contains('W-STRICT') })).elems, 1, 'strict-all：无标注公开例程 W-STRICT 1 条';
+    ok @r.grep({ .contains('W-STRICT') })[0].contains('noannot'), '指认 noannot';
+}
+{
+    # default 档不产 W-STRICT
+    my $src = "sub noannot(\$a) \{ 1 \}\n";
+    my @r = Reku::Check::report($src, :level(Reku::Check::Level::default)).List;
+    is (@r.grep({ .contains('W-STRICT') })).elems, 0, 'default 档零 W-STRICT';
+}
+
+# ---- 回归：单文件检查不 stubs 也工作 ---------------------------------------
+
+{
+    my @r = Reku::Check::report("sub k(Int \$x) \{ 1 \}\nmy \$bad = \"s\";\nk(\$bad);\n").List;
+    is +@r, 1, '单文件 E-ARG 不回归';
+}
+
+done-testing;

@@ -48,6 +48,17 @@
 - 下一步 = Phase 3：Stubs + typecache（跨文件签名 + multi-no-match +
   strict-all + no-method 方法存在性）。
 
+## Phase 3 已完成（2026-12-14，v0.4.0）
+
+- `lib/Reku/Stubs.rakumod`：公开 API 签名提取（our/unit 公开性——实测
+  unit module 内裸 sub 外部不可见；multi 组任一 our 候选整组公开；
+  proto 组头过滤 nil-only 候选）+ TypeCache（chars+ords 指纹，命中
+  elapsed=0 免解析，hash 变重解析）+ 手写 JSON 序列化。
+- Check 跨文件：限定调用按末段名查 stubs；E-ARG multi 候选匹配
+  （任一候选满足即过，全不满足才报）；strict-all → W-STRICT。
+- 验收：t/04 22 断言（四套共 97）；325 文件双档零误报。
+- 下一步 = Phase 4：fmt/lint 迁移 + `reku` CLI + 门禁（ROADMAP §Phase 4）。
+
 ## 环境（Windows + MSYS bash）
 
 - Rakudo Star 2026.11：`C:/rakudo/bin/raku.exe`（不在 PATH，全路径）

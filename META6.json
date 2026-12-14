@@ -19,11 +19,12 @@
     "Reku::SourceFiles": "lib/Reku/SourceFiles.rakumod",
     "Reku::Types": "lib/Reku/Types.rakumod",
     "Reku::Check": "lib/Reku/Check.rakumod",
-    "Reku::Check::Baseline": "lib/Reku/Check/Baseline.rakumod"
+    "Reku::Check::Baseline": "lib/Reku/Check/Baseline.rakumod",
+    "Reku::Stubs": "lib/Reku/Stubs.rakumod"
   },
   "raku": "6.d",
   "test-depends": [
     "Test"
   ],
-  "version": "0.3.0"
+  "version": "0.4.0"
 }

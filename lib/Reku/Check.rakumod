@@ -47,12 +47,15 @@ class Reku::Check::Checker {
     has Reku::Check::Level:D $.level = Reku::Check::Level::default;
     has Reku::Parsed:D $.parsed is required;
     has Reku::Types::Infer:D $.infer is required;
+    #| 依赖模块 API 面（Stubs 产；v1 空表 = 单文件模式）。
+    has @.stub-apis;
     has Reku::Check::Diag:D @.diags;
 
     submethod TWEAK(--> Nil) {
         self!check-assignments;
         self!check-returns;
         self!check-args;
+        self!check-strict-all;
     }
 
     method !line-of(RakuAST::Node:D $n --> Int:D) {
@@ -147,26 +150,54 @@ class Reku::Check::Checker {
         }
     }
 
-    # --- 检查点 3：arg-type（无标注变量 → 有标注参数） ---------------------
+    # --- 检查点 3：arg-type（无标注变量 → 有标注参数，含跨文件 stubs） -----
     method !check-args(--> Nil) {
         # 本文件例程签名（位置参数类型）
         my %sig-of;
         for @($!infer.symbols.subs) -> $s {
             %sig-of{$s.name} = $s.param-types;
         }
-        return unless %sig-of;
+        # 跨文件：stubs 的公开签名（multi 组 → 候选集；类型名字符串 → T）
+        my %stub-sig-of;
+        for @!stub-apis -> $api {
+            for $api.sig-list -> $s {
+                if $s.is-multi {
+                    %stub-sig-of{$s.name} = $s.multi-candidates.map(-> %c {
+                        %c<params>.map(-> $tname {
+                            $tname.defined
+                              ?? Reku::Types::T.simple($tname) !! Nil
+                        }).List
+                    }).List;
+                } else {
+                    %stub-sig-of{$s.name} = [ $s.param-list.map(-> $tname {
+                        $tname.defined
+                          ?? Reku::Types::T.simple($tname) !! Nil
+                    }).List ];
+                }
+            }
+        }
         my %seen;
-        self!walk-args($!parsed.ast, %seen, %sig-of);
+        self!walk-args($!parsed.ast, %seen, %sig-of, %stub-sig-of);
     }
 
-    method !walk-args(RakuAST::Node:D $n, %seen, %sig-of --> Nil) {
+    method !walk-args(RakuAST::Node:D $n, %seen, %sig-of, %stub-sig-of --> Nil) {
         return if %seen{$n.WHICH}++;
         if $n ~~ RakuAST::Call::Name {
             my $fname;
             try { $fname = $n.name.canonicalize; CATCH { default { Nil } } };
-            my $known = %sig-of{"&$fname"}:exists;
-            if $fname.defined && $fname ne 'return' && $known {
-                my @ptypes = @( %sig-of{"&$fname"} );
+            my $local = %sig-of{"&$fname"}:exists;
+            # 跨文件：限定调用（Demo::pub）→ 按末段名查 stubs（v1 不验模块
+            # 前缀——前缀验证等 use 语句解析，宁漏勿误先按名查）
+            my $short = $fname.defined ?? $fname.split('::').tail !! '';
+            my $known-cross = $short ne '' && (%stub-sig-of{$short}:exists);
+            my $cross = $known-cross;
+            if $fname.defined && $fname ne 'return' && ($local || $cross) {
+                my @ptypes = $local ?? @( %sig-of{"&$fname"} )
+                                  !! @( %stub-sig-of{$short} );
+                my $where = $local ?? "&$fname（本文件）" !! "&$short（依赖模块）";
+                # multi 组的 %stub-sig-of 值 = 候选列表（每候选是参数 T 列表）
+                my $is-multi = !$local && @ptypes.elems > 0
+                            && @ptypes[0] ~~ List;
                 # 逐个位置实参：Call::Name.args 是 ArgList
                 my @actual;
                 my $args = $n.args;
@@ -176,24 +207,69 @@ class Reku::Check::Checker {
                     });
                 }
                 for @actual.kv -> $i, $arg {
-                    last if $i >= @ptypes;
-                    my $pt = @ptypes[$i];
-                    next unless $pt.defined;              # 参数无标注 → 跳过
                     my $at = $!infer.infer-expr-public($arg);
                     next unless $at.defined;              # 推不出 → 放行
-                    my $ok = $at.accepts($pt, $!infer.symbols.subsets);
-                    unless $ok {
-                        self!diag('E-ARG', $n,
-                          "实参 {$at.gist-str} 可能不满足 &$fname 第"
-                        ~ "{$i + 1} 参数标注 {$pt.gist-str}");
+                    if $is-multi {
+                        # multi：任一候选的该位置标注被满足即通过（宁漏勿误：
+                        # 候选全部标注可判且全不满足才报）
+                        my @cands = @ptypes.List;
+                        my $any-ok = False;
+                        my $all-judged = True;
+                        for @cands -> @cand {
+                            last if $i >= @cand.elems;
+                            my $pt = @cand[$i];
+                            unless $pt.defined {
+                                $all-judged = False;      # 某候选该位无标注 → 放行
+                                last;
+                            }
+                            if $at.accepts($pt, $!infer.symbols.subsets) {
+                                $any-ok = True;
+                            }
+                        }
+                        unless $any-ok || !$all-judged {
+                            self!diag('E-ARG', $n,
+                              "实参 {$at.gist-str} 可能不满足 &$short 的任一"
+                            ~ "multi 候选（第 {$i + 1} 参数）");
+                        }
+                    } else {
+                        last if $i >= @ptypes.elems;
+                        my $pt = @ptypes[$i];
+                        next unless $pt.defined;              # 参数无标注 → 跳过
+                        my $ok = $at.accepts($pt, $!infer.symbols.subsets);
+                        unless $ok {
+                            self!diag('E-ARG', $n,
+                              "实参 {$at.gist-str} 可能不满足 $where 第"
+                            ~ "{$i + 1} 参数标注 {$pt.gist-str}");
+                        }
                     }
                 }
             }
         }
         $n.visit-children(-> $c {
-            self!walk-args($c, %seen, %sig-of)
+            self!walk-args($c, %seen, %sig-of, %stub-sig-of)
               if $c.defined && $c ~~ RakuAST::Node
         }) if $n.^find_method('visit-children');
+    }
+
+    # --- 检查点 5：strict-all（公开 API 未标注 → W-STRICT 提示） -----------
+    method !check-strict-all(--> Nil) {
+        return unless $!level === Reku::Check::Level::strict-all;
+        for @($!infer.symbols.subs) -> $s {
+            my $untyped = $s.param-types.grep({ $_.defined }).elems == 0
+                       && !$s.return-type.defined;
+            next unless $untyped;
+            # 找 Sub 节点拿行号（按名字对齐）
+            for $!parsed.nodes -> $n {
+                next unless $n ~~ RakuAST::Sub;
+                my $nname;
+                try { $nname = $n.name.canonicalize; CATCH { default { Nil } } };
+                if $nname.defined && "&$nname" eq $s.name {
+                    self!diag('W-STRICT', $n,
+                      "公开例程 &$nname 无任何类型标注（strict-all）");
+                    last;
+                }
+            }
+        }
     }
 
     #| 诊断列表（字符串形态，file:line,col code message）。
@@ -204,16 +280,19 @@ class Reku::Check::Checker {
 
 #| 便捷入口：源码 → 检查器对象。
 our sub check(Str:D $text, Str:D :$name = '<input>',
-              Reku::Check::Level:D :$level = Reku::Check::Level::default
+              Reku::Check::Level:D :$level = Reku::Check::Level::default,
+              List :$stubs = ()              # Reku::Stubs::ModuleAPI 列表
               --> Reku::Check::Checker:D) is export {
     my $p = Reku::Parse::parse($text, :$name);
     my $inf = Reku::Types::Infer.new(:parsed($p),
       :strict-infer($level !=== Reku::Check::Level::default));
-    Reku::Check::Checker.new(:parsed($p), :infer($inf), :$name, :$level)
+    Reku::Check::Checker.new(:parsed($p), :infer($inf), :$name, :$level,
+      :stub-apis($stubs.List))
 }
 
 #| 便捷入口：源码 → report 行列表。
 our sub report(Str:D $text, Str:D :$name = '<input>',
-               Reku::Check::Level:D :$level = Reku::Check::Level::default --> List) is export {
-    check($text, :$name, :$level).report
+               Reku::Check::Level:D :$level = Reku::Check::Level::default,
+               List :$stubs = () --> List) is export {
+    check($text, :$name, :$level, :$stubs).report
 }

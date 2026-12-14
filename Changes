@@ -1,5 +1,23 @@
 # Changes
 
+## 0.4.0 - 2026-12-14
+
+- **Phase 3：Stubs + typecache（跨文件类型流）**：
+  - `Reku::Stubs`：公开 API 签名提取（our/unit 组员公开性判——**实测
+    unit module 内裸 sub 外部不可见**（Could not find symbol），multi 组
+    my/our 混编任一 our 候选 → 整组公开）+ proto 组头过滤（nil-only 候选
+    不进候选集，防整组放行失效）+ 手写 JSON 序列化（全局 to-json 弃用）；
+  - typecache：陈旧性指纹（chars+ords 和，MoarVM 无 sha256 op），
+    hash 未变直接重建 Sig（免解析），命中 elapsed=0；
+  - Check 接跨文件：限定调用 `Demo::pub` 按末段名查 stubs；E-ARG multi
+    候选匹配（任一候选标注满足即过，候选可判且全不满足才报——宁漏勿误）；
+  - strict-all 档：无标注公开例程 → W-STRICT 提示。
+- 坑新知（G2 sink 第 N 次）：TypeCache TWEAK 里 `try{from-json();CATCH}`
+  丢值 → 缓存 load 静默失效——赋值形修复；`:exists` 挂 `&&` 链第 4 次；
+  `:$ret`/`:return-str` 构造器参数名必须与属性名逐字一致（摊平坑连坐第 3 弹）。
+- 验收：t/04 22 断言全绿（含 multi 候选匹配对拍、缓存命中提速、hash 变化
+  重解析）；全四套 97 断言。
+
 ## 0.3.0 - 2026-12-14
 
 - **Phase 2：检查器**（DESIGN §4.4 五检查点的编译器增量部分）：
