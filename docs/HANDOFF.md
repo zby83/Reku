@@ -22,6 +22,19 @@
 - 下一步 = Phase 1：`Reku::Types`（Symbols + Types + Infer + `--reveal`），
   落地清单见 phase0-notes.md §7。
 
+## Phase 1 已完成（2026-12-14，v0.2.0）
+
+- `lib/Reku/Types.rakumod`：T（类型格 + accepts）+ Subsets + Symbols +
+  Infer（字面量推断 / 赋值双形态 / reveal 去重）。t/02 32 断言全绿。
+- 渐进契约验收：Reku 9 + Duckula 109 + raku-pm 199 文件零解析失败零警告
+  （驱动 `tools/probes/corpus-reveal.raku`）。
+- 新实测 API 知识（已记录 Changes 0.2.0）：returns 在 `sub.traits`
+  （Trait::Returns）；无标注参数 type=Type::Setting("Any")；subset 基类
+  在 `.traits` 的 Trait::Of（`.of` 是 Nil）；Postcircumfix `.assignee`；
+  definite 属性撞 definite 构造器 → 改名 definite-flag；
+  `my Int:D $d;` 裸声明本身是编译错（:D 必须带初始化器）。
+- 下一步 = Phase 2：检查器（五检查点 + 三档 + baseline），错误码体系。
+
 ## 环境（Windows + MSYS bash）
 
 - Rakudo Star 2026.11：`C:/rakudo/bin/raku.exe`（不在 PATH，全路径）

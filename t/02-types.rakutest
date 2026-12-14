@@ -1,0 +1,149 @@
+use Test;
+use lib 'lib';
+use Reku::Types;
+
+# v0.2.0：Reku::Types 渐进类型检查 v1 —— reveal + 符号表 + 类型格。
+# 纪律：每条阳性（reveal 有）必有阴性对照（reveal 无 / 不兼容不误报）。
+
+# ---- 基础：标注揭示 -------------------------------------------------------
+
+{
+    my @r = Reku::Types::reveal("my Int \$x;\n").List;
+    is +@r, 1, '单标注变量 reveal 1 条';
+    like @r[0], /'line 1: $x (var) = Int'/, '标注 Int 揭示正确';
+}
+
+# 阴性：无注解代码零输出（渐进契约核心）——无标注但推断出字面量类型算
+# reveal 是 by-design（推断层）；真正禁止的是**不兼容警告**。
+{
+    my @r = Reku::Types::reveal("my Int \$x;\n\$x = \"s\";\n").List;
+    my ($assign) = @r.grep(/'(assign)'/);
+    like $assign, /'⚠'/, '有标注容器 ← 异型值报不兼容（对照下条阴性）';
+}
+{
+    my @r = Reku::Types::reveal("my \$x = 1;\nsay \$x;\n").List;
+    ok @r.grep(*.contains('⚠')) == 0, '无注解代码零不兼容警告（渐进契约）';
+}
+
+# ---- 推断：字面量 → 类型 --------------------------------------------------
+
+{
+    my @r = Reku::Types::reveal("my \$n = 42;\n").List;
+    is +@r, 1, '无标注但有初始化 → 推断 1 条';
+    like @r[0], /'= Int'/, 'Int 字面量推断为 Int';
+}
+{
+    my @r = Reku::Types::reveal("my \$s = \"hi\";\n").List;
+    like @r[0], /'= Str'/, 'Str 字面量推断为 Str';
+}
+{
+    my @r = Reku::Types::reveal("my \$b = True;\n").List;
+    like @r[0], /'= Bool'/, 'True 推断为 Bool（Term::Enum 路径）';
+}
+
+# ---- Definedness：:D/:U ---------------------------------------------------
+
+{
+    # :U 裸声明合法
+    my @r = Reku::Types::reveal("my Int:U \$u;\n").List;
+    like @r[0], /'= Int:U'/, 'Int:U 揭示带定义度';
+}
+{
+    # :D 需要初始化器（Raku 语义：definition 需定义值），从初始化器旁路揭示
+    my @r = Reku::Types::reveal("my Int:D \$d = 1;\n").List;
+    like @r[0], /'= Int:D'/, 'Int:D 揭示带定义度（带初始化器）';
+}
+
+# ---- subset 岛 ------------------------------------------------------------
+
+{
+    my $src = "subset Pos of Int where * > 0;\nsub f(Pos \$p) \{ }\n";
+    my @r = Reku::Types::reveal($src).List;
+    like @r[0], /'Pos (subset) = Int'/, 'subset 声明揭示基类（traits 路径）';
+    like @r[1], /'$p (param) = Int(refined)'/, 'subset 引用揭示为基类+refined';
+}
+# 阴性：无 where 的 subset 也登记（refined=False）
+{
+    my $src = "subset MyInt of Int;\nmy MyInt \$v;\n";
+    my @r = Reku::Types::reveal($src).List;
+    like @r[1], /'= Int'/, '无 where subset 引用仍解析到基类';
+}
+
+# ---- 参数与返回 -----------------------------------------------------------
+
+{
+    my $src = "sub f(Int \$a, Str :\$b!) returns Bool \{ True \}\n";
+    my @r = Reku::Types::reveal($src).List;
+    like @r[0], /'$a (param) = Int'/, '位置参数揭示';
+    like @r[1], /'$b (param) = Str'/, '具名参数揭示';
+    like @r[2], /'&f (return) = Bool'/, '返回类型揭示';
+}
+# 阴性：无标注参数零 reveal
+{
+    my @r = Reku::Types::reveal("sub g(\$a) \{ 1 \}\n").List;
+    is +@r, 0, '无标注参数零 reveal';
+}
+
+# ---- 赋值兼容检查 ---------------------------------------------------------
+
+# 阳性：Int:U 容器 ← Str 值 = 不兼容
+{
+    my $src = "my Int:U \$x;\nmy Str \$v = \"s\";\n\$x = \$v;\n";
+    my @r = Reku::Types::reveal($src).List;
+    my ($assign) = @r.grep(/'(assign)'/);
+    ok $assign.defined, '赋值点有 reveal';
+    like $assign, /'⚠ 值类型 Str 可能不满足'/, ':U 容器 ← Str 报不兼容';
+}
+# 阴性 1：类型一致不报
+{
+    my $src = "my Str \$x;\nmy Str \$v = \"s\";\n\$x = \$v;\n";
+    my @r = Reku::Types::reveal($src).List;
+    my ($assign) = @r.grep(/'(assign)'/);
+    ok $assign.defined, 'Str ← Str 有 reveal';
+    ok $assign !~~ /'⚠'/, 'Str ← Str 不误报';
+}
+# 阴性 2：值侧带 subset 细化不违反基类目标（subset 语义正向）
+{
+    my $src = "subset Pos of Int where * > 0;\nsub f(Pos \$p, Int \$i) \{ }\n";
+    my @r = Reku::Types::reveal($src).List;
+    is @r.elems, 3, 'subset + 两个标注参数共 3 条（$i 也是标注）';
+    like @r[1], /'Int(refined)'/, 'subset 参数揭示 refined';
+    like @r[2], /'= Int'/, '普通标注参数正常揭示';
+}
+# 阴性 3：未知类型放行（宁漏勿误）
+{
+    my $src = "my Int \$x;\nmy \$v = 5 + 3;\n\$x = \$v;\n";
+    my @r = Reku::Types::reveal($src).List;
+    my ($assign) = @r.grep(/'(assign)'/);
+    ok $assign.defined, '复合表达式赋值仍揭示目标类型';
+    unlike $assign, /'⚠'/, '值类型未知时放行（Mu ~~ Int 语义）';
+}
+# 阴性 4：Int 字面量赋给 Int（:U 目标为阳性对照组——看上面赋值组）
+{
+    my $src = "my Int \$x = 0;\n\$x = 3;\n";
+    my @r = Reku::Types::reveal($src).List;
+    my ($assign) = @r.grep(/'(assign)'/);
+    unlike $assign, /'⚠'/, 'Int ← Int 字面量不误报';
+}
+
+# ---- 符号表 ---------------------------------------------------------------
+
+{
+    my $inf = Reku::Types::infer(
+      "my Int \$a;\nsub f(Str \$s) \{ }\nsubset Q of Str;\n");
+    is $inf.symbols.var('$a').type.gist-str, 'Int', 'symbols.var 查变量类型';
+    ok $inf.symbols.sub('f').defined, 'symbols.sub 查例程';
+    ok $inf.symbols.sub('&f').defined, 'symbols.sub 接受 &f 形态';
+    is $inf.symbols.subsets.base-of('Q'), 'Str', 'subsets 表登记基类';
+}
+
+# ---- 赋值左值形态：hash 下标 ----------------------------------------------
+
+{
+    my $src = "my Int %h;\n\%h<key> = 3;\n";
+    my @r = Reku::Types::reveal($src).List;
+    my ($assign) = @r.grep(/'(assign)'/);
+    like $assign, /'%h'/, 'ApplyPostfix 左值（%h<key>）赋值点可揭示';
+}
+
+done-testing;

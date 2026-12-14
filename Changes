@@ -1,5 +1,27 @@
 # Changes
 
+## 0.2.0 - 2026-12-14
+
+- **Phase 0 完成**（`5518902`）：RakuAST 类型节点 API 探测——探针
+  `tools/probes/type-api-probe.raku` 全绿 + `docs/phase0-notes.md` 六项定论
+  （类型节点三形态 / `.infix~~Assignment` / ApplyPostfix.operand 接收者链 /
+  `~~` 类型格语义 + subset 结构比较 / G1-G3 三坑）。
+- **Phase 1：`Reku::Types` 渐进类型检查 v1**：
+  - `Reku::Types::T` 类型格节点（类名 + :D/:U + subset 细化，accepts 静态
+    可比，subset 按本文件表展开基类——防基类~~subset 的 X:: 陷阱）；
+  - Symbols：变量/例程/subset 三表（参数目标生成的隐式 VarDeclaration 已去重）；
+  - Infer：字面量推断（Int/Rat/Str/Bool[Term::Enum]/Nil）+ my 初始化器下钻
+    （QuotedString→StrLiteral）；赋值点双形态（ApplyInfix+Assignment /
+    ApplyPostfix+Postcircumfix.assignee）；
+  - reveal：类型岛揭示（var/param/return/subset/assign），不兼容赋值带
+    ⚠ 提示；**无注解代码零警告（渐进契约，对拍 109+199 文件全语料验证）**。
+- 实测 API 新知（入 phase0-notes 体系）：returns 在 `sub.traits` 的
+  `Trait::Returns`（sig.returns 编译期是 Nil）；无标注参数 type=
+  `Type::Setting("Any")`；subset 基类在 `.traits`（`.of` 是 Nil）；
+  Postcircumfix 有 `.assignee`；T 的 definite 属性撞 definite 构造器
+  （改名 definite-flag）。
+- t/02-types.rakutest 32 断言全绿（阳性/阴性成对）；t/01 15 断言不回归。
+
 ## 0.1.0 - 2026-12-14
 
 - 首个里程碑：**Core 地基**（从 raku-pm 提取，raku-pm 保留自己的副本、两边不互相依赖）：

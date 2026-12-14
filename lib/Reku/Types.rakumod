@@ -1,0 +1,456 @@
+use experimental :rakuast;
+use Reku::Parse;
+
+# =============================================================================
+# Reku::Types —— 渐进类型检查 v1：单文件 Symbols + Types + Infer + reveal。
+#
+# 定位（DESIGN §4）：Raku 类型注解原生渐进，但全是运行时检查；Types 把
+# **已存在的注解前置到静态期**。无注解代码零报错零输出（渐进契约），
+# 有注解的「类型岛」内做推断与揭示。
+#
+# Phase 1 范围（ROADMAP）：
+#   - Symbols：本文件声明的变量/参数/例程/常数符号表（含类型标注）
+#   - Types：类型格节点（类名 + :D/:U + subset 细化），~~ 静态可比
+#   - Infer：表达式 → 类型（字面量/变量/带注解初始化的 my）自底向上
+#   - reveal：打印每个注解点推断出的类型（`reku types --reveal` 的引擎）
+#
+# v1 不做（DESIGN §4.3 裁剪）：Junction（视为未知）、EVAL/元编程（未知）、
+# 隐式数值转换不报、multi 候选静态解析（Phase 2）、跨文件（Phase 3）。
+#
+# 实测 API 依据：docs/phase0-notes.md（Phase 0 探针全绿定论）+
+# tools/probes/phase1-prep-probe.raku：
+#   - 类型节点三形态：Type::Simple（.name）/ Type::Definedness
+#     (.base-type + .definite) / Type::Subset 引用（名字 → 本文件 subset 表）
+#   - 赋值判断：ApplyInfix.infix ~~ RakuAST::Assignment
+#   - 参数名：.target.name（$a 形态）；具名另在 .names
+#   - Name 字符串化：.canonicalize
+#   - Var 引用：Var::Lexical.name（"$x" 带_sigil_ 形态）
+#   - 字面量：IntLiteral→Int(:U 值语义按 :D 用)、RatLiteral→Rat、
+#     StrLiteral→Str、BoolLiteral→Bool、NilLiteral→Nil
+#   - subset 本体声明：Type::Subset（.name/.where/.of[Trait::Of].type）；
+#     参数引用处 Type::Simple.is-resolved=True 且 .resolution 是
+#     VarDeclaration::Implicit::Constant —— v1 走本文件 subset 表按名查
+# =============================================================================
+
+unit module Reku::Types;
+
+# ---------------------------------------------------------------------------
+# 类型格节点
+# ---------------------------------------------------------------------------
+
+#| 本文件 subset 声明表：名字 → 基类名 + 谓词已知标志。
+class Reku::Types::Subsets {
+    has %!table;   # Str => %(:base(Str), :refined(Bool))
+
+    method declare(Str:D $name, Str:D $base, Bool:D $refined --> Nil) {
+        %!table{$name} = %( :$base, :$refined );
+    }
+
+    method lookup(Str:D $name) { %!table{$name} }
+
+    method base-of(Str:D $name) {
+        %!table{$name}<base>
+    }
+
+    method refined-of(Str:D $name) {
+        %!table{$name}<refined>
+    }
+}
+
+#| 静态类型格节点：名义类名 + :D/:U + subset 细化。unknown = 类型未知（顶 Mu）。
+class Reku::Types::T {
+    #| 名义类名（"Int"、"Str"、"Pos" subset 名）；unknown 时 Nil。
+    has Str:D $.name is required;
+    #| Definedness：'D' | 'U' | ''（未标注）。（属性名 definite-flag：
+    #| 构造器 definite() 与旧属性名 definite 撞名会屏蔽访问器，实测坑）
+    has Str:D $.definite-flag = '';
+    #| subset 细化谓词是否已知（v1 只记有没有，不结构求值——宁漏勿误）。
+    has Bool:D $.refined = False;
+
+    my $unknown;
+
+    #| 类型未知（Mu）：任何兼容检查对它放行。
+    method unknown(--> Reku::Types::T:D) { $unknown //= self.new(:name<Mu>) }
+
+    method is-unknown(--> Bool:D) { $!name eq 'Mu' }
+
+    #| 从裸类名构造（未标注定义度）。
+    method simple(Str:D $n --> Reku::Types::T:D) { self.new(:name($n)) }
+
+    #| 标注了 :D / :U 的构造。
+    method definite(Str:D $n, Bool:D $d --> Reku::Types::T:D) {
+        self.new(:name($n), :definite-flag($d ?? 'D' !! 'U'))
+    }
+
+    #| 展示口径（reveal 输出 / 测试断言）。
+    method gist-str(--> Str:D) {
+        $!name ~ ($!definite-flag ?? ":$!definite-flag" !! '')
+          ~ ($!refined ?? '(refined)' !! '')
+    }
+
+    #| 静态可比：self（被赋的值类型）能否满足 $target（目标标注）。
+    #| 方向 = $value ~~ $target（phase0-notes §5：$b.ACCEPTS($a)）。
+    #| 规则（宁漏勿误）：
+    #|   - 任一侧 unknown → True（放行）
+    #|   - 名义等名（不区分 subset 细化——Pos 是 Int 的细化，值侧带细化
+    #|     不可能违反目标侧同名 subset，因为同一 subset 谓词同一求值）→ True
+    #|   - subset 名 vs 基类：按本文件 subset 表展开到基类再比（structural，
+    #|     防基类~~subset 的运行时 X:: 陷阱，phase0-notes §5）
+    #|   - :D/:U：目标标 :D 而值侧标 :U（或值侧未标但声明容器标 :U）→ False；
+    #|     其余组合不拦（值侧未标不等于 :U——不冤枉）
+    method accepts(Reku::Types::T:D $target, Reku::Types::Subsets:D $subs
+                   --> Bool:D) {
+        return True if self.is-unknown || $target.is-unknown;
+        my $vname = $subs.base-of($!name) // $!name;
+        my $tname = $subs.base-of($target.name) // $target.name;
+        # 名义可比（含父类格方向 Int→Any 这类交给运行时确认的，v1 只做等名）：
+        return True if $vname eq $tname;
+        # 定义度硬冲突（唯一 v1 拦截的不兼容形态）
+        return False if $target.definite-flag eq 'D'
+                     && $!definite-flag eq 'U';
+        # v1 不做名义父类格遍历（无运行时类型格查询，宁漏勿误）
+        False
+    }
+}
+
+
+# ---------------------------------------------------------------------------
+# 符号表
+# ---------------------------------------------------------------------------
+
+#| 一个变量符号：名字（sigil 全形态 "$x"）、类型（Nil = 无标注）、
+#| 定义度来源、声明行号。
+class Reku::Types::VarSym {
+    has Str:D $.name is required;          # "$x" / "@d" / "%h"
+    has Reku::Types::T $.type;             # Nil = 无标注
+    has Str:D $.scope is required;         # "my" | "our" | "state"…
+    has Int:D $.line is required;          # 0 基
+    #| 标注里的 :D/:U 已折进 type；这里记未标定义度时声明是否带值初始化
+    #| （推断用）。
+    has Bool:D $.initialized = False;
+}
+
+#| 一个例程符号：名（"&f" 形态）、签名参数类型、返回标注。
+class Reku::Types::SubSym {
+    has Str:D $.name is required;          # "&f"
+    has Int:D $.line is required;
+    #| 位置参数类型表（按序，元素 Reku::Types::T，无标注 Nil）。
+    has @.param-types;
+    #| 返回类型标注（Nil = 未标）。
+    has Reku::Types::T $.return-type;
+}
+
+#| 本文件符号表：变量 + 例程 + subset 表。
+class Reku::Types::Symbols {
+    has Reku::Types::VarSym:D @.vars;
+    has Reku::Types::SubSym:D @.subs;
+    has Reku::Types::Subsets:D $.subsets = Reku::Types::Subsets.new;
+
+    #| 按名字查变量（同名后者覆盖——Raku 本身禁重复 my，容错处理）。
+    method var(Str:D $name) {
+        @!vars.grep(*.name eq $name).tail
+    }
+
+    #| 按名查例程（"f" 或 "&f" 均可）。
+    method sub(Str:D $name) {
+        my $want = $name.starts-with('&') ?? $name !! "&$name";
+        @!subs.grep(*.name eq $want).tail
+    }
+}
+
+# ---------------------------------------------------------------------------
+# 主入口
+# ---------------------------------------------------------------------------
+
+#| 推断器：源码 → (Symbols, reveal 行列表)。
+class Reku::Types::Infer {
+    has Reku::Parsed:D $.parsed is required;
+    has Reku::Types::Symbols $!symbols;
+    has @.reveals;   # { :line(Int), :name(Str), :kind(Str), :type(T) }
+
+    submethod TWEAK(--> Nil) {
+        $!symbols = Reku::Types::Symbols.new;
+        self!scan($!parsed.ast, my %seen);
+    }
+
+    #| 符号表（扫描完成后只读使用）。
+    method symbols(--> Reku::Types::Symbols:D) { $!symbols }
+
+    # 全树扫描（visit-children 口径，phase0-notes G3：CompUnit 无 statements）
+    method !scan(RakuAST::Node:D $node, %seen --> Nil) {
+        return if %seen{$node.WHICH}++;
+        self!on-node($node);
+        $node.visit-children(-> $c {
+            self!scan($c, %seen) if $c.defined && $c ~~ RakuAST::Node
+        }) if $node.^find_method('visit-children');
+    }
+
+    method !line(RakuAST::Node:D $n --> Int:D) {
+        my $o = $n.origin;
+        ($o.defined && $o.from.defined) ?? $!parsed.line-of($o.from) !! 0
+    }
+
+    method !on-node(RakuAST::Node:D $n --> Nil) {
+        # subset 声明 → subset 表（基类在 .traits 的 Trait::Of——实测 .of 是 Nil）
+        if $n ~~ RakuAST::Type::Subset {
+            my $name = try $n.name.canonicalize;
+            my $base;
+            for ($n.traits // ()) -> $trait {
+                if $trait ~~ RakuAST::Trait::Of {
+                    my $of-type = try $trait.type;
+                    $base = $of-type.defined ?? $of-type.name.canonicalize !! Nil;
+                }
+            }
+            self!subsets.declare($name, $base // 'Mu', $n.where.defined)
+              if $name.defined;
+            self!reveal($n, $name // '<subset>', 'subset',
+              $base.defined ?? Reku::Types::T.simple($base)
+                             !! Reku::Types::T.unknown);
+            return;
+        }
+        # 变量声明
+        if $n ~~ RakuAST::VarDeclaration::Simple {
+            self!on-vardecl($n);
+            return;
+        }
+        # 例程声明
+        if $n ~~ RakuAST::Sub {
+            self!on-subdecl($n);
+            return;
+        }
+        # 赋值语句（reveal 赋值点两侧类型）
+        if $n ~~ RakuAST::ApplyInfix
+            && ($n.infix // Nil) ~~ RakuAST::Assignment {
+            self!on-assignment($n);
+            return;
+        }
+        # ApplyPostfix 形态的赋值（%h<key> = …）：载体是 ApplyPostfix，
+        # 其 postfix 的 .assignee 非空（实测 assignee=IntLiteral(3)）
+        if $n ~~ RakuAST::ApplyPostfix {
+            # G2 坑：try 块内末表达式 sink 丢值，必须赋值进块内（实测）
+            my $assignee;
+            try { $assignee = $n.postfix.assignee; CATCH { default { Nil } } };
+            if $assignee.defined {
+                self!on-postfix-assignment($n, $assignee);
+                return;
+            }
+        }
+    }
+
+    method !subsets(--> Reku::Types::Subsets:D) { $!symbols.subsets }
+
+    # --- 变量声明 ---------------------------------------------------------
+    method !on-vardecl(RakuAST::VarDeclaration::Simple $d --> Nil) {
+        my $name = $d.name;                      # "$x" 全形态
+        my $line = self!line($d);
+        my $t = self!type-node-to-T($d.type);
+        # 无标注 + 有初始化 → 推断（字面量直推）
+        my $init = $d.initializer;
+        my $inferred;
+        if !$t.defined && $init.defined {
+            # Initializer::Assign 的首子节点 = 值表达式
+            my $first;
+            $init.visit-children(-> $c {
+                if !$first.defined && $c ~~ RakuAST::Node { $first = $c }
+            });
+            $inferred = self!infer-expr($first);
+        }
+        my $sym = Reku::Types::VarSym.new(
+          :$name, :type($t // $inferred // Reku::Types::T.unknown),
+          :scope($d.scope), :$line,
+          :initialized($init.defined.Bool));
+        $!symbols.vars.push($sym) unless $d.name.starts-with('$=');
+        # reveal：有标注（或推出来了）就揭示
+        if ($t // $inferred // Nil).defined
+            && !$d.name.starts-with('$=') {
+            self!reveal($d, $name, 'var', $t // $inferred);
+        }
+    }
+
+    # --- 例程声明 ---------------------------------------------------------
+    method !on-subdecl(RakuAST::Sub $s --> Nil) {
+        my $name = try $s.name.canonicalize;
+        return unless $name.defined;
+        my $line = self!line($s);
+        my $sig = $s.signature;
+        my @ptypes;
+        for ($sig.parameters // ()) -> $param {
+            # 无标注参数的 type 是 Type::Setting("Any")——视为未标注
+            my $t = $param.type ~~ RakuAST::Type::Setting
+              ?? Nil !! self!type-node-to-T($param.type);
+            @ptypes.push($t);
+            my $pname = try $param.target.name;
+            # 参数有标注 → reveal（参数即类型岛入口）
+            if $t.defined && !$t.is-unknown && $pname.defined {
+                self!reveal($param, $pname, 'param', $t);
+            }
+        }
+        # returns 声明：编译期 sig.returns 是 Nil（实测），真身在
+        # sub.traits 的 RakuAST::Trait::Returns
+        my $ret;
+        for ($s.traits // ()) -> $trait {
+            if $trait ~~ RakuAST::Trait::Returns {
+                $ret = self!type-node-to-T($trait.type);
+            }
+        }
+        if $ret.defined && !$ret.is-unknown {
+            self!reveal($s, "&$name", 'return', $ret);
+        }
+        $!symbols.subs.push: Reku::Types::SubSym.new(
+          :name("&$name"), :$line, :@ptypes, :return-type($ret // Nil));
+    }
+
+    # --- 赋值点 -----------------------------------------------------------
+    method !on-assignment(RakuAST::ApplyInfix $n --> Nil) {
+        my $lhs = $n.left;
+        my $rhs = $n.right;
+        my $lhs-name = self!var-name($lhs);
+        return unless $lhs-name.defined;
+        my $sym = $!symbols.var($lhs-name);
+        my $lt = $sym.defined ?? $sym.type !! Nil;
+        my $rt = self!infer-expr($rhs);
+        my $line = self!line($n);
+        if $lt.defined && $rt.defined && !$lt.is-unknown {
+            my $ok = $rt.accepts($lt, self!subsets);
+            self!reveal($n, $lhs-name, 'assign', $lt, :$ok, :$rt);
+        }
+    }
+
+    # postcircumfix 赋值：%h<key> = 3 的 assignee 是右值本体
+    method !on-postfix-assignment(RakuAST::ApplyPostfix $n, $assignee --> Nil) {
+        my $lhs-name = self!var-name($n.operand);
+        return unless $lhs-name.defined;
+        my $sym = $!symbols.var($lhs-name);
+        my $lt = $sym.defined ?? $sym.type !! Nil;
+        my $rt = self!infer-expr($assignee);
+        if $lt.defined && $rt.defined && !$lt.is-unknown {
+            my $ok = $rt.accepts($lt, self!subsets);
+            self!reveal($n, $lhs-name, 'assign', $lt, :$ok, :$rt);
+        }
+    }
+
+    # --- 表达式推断 -------------------------------------------------------
+    method !infer-expr($node) {
+        return Nil unless $node.defined && $node ~~ RakuAST::Node;
+        given $node {
+            when RakuAST::IntLiteral  { Reku::Types::T.definite('Int', True) }
+            when RakuAST::RatLiteral  { Reku::Types::T.definite('Rat', True) }
+            when RakuAST::StrLiteral  { Reku::Types::T.definite('Str', True) }
+            # True/False 是 Term::Enum（枚举项引用，非字面量节点类）；
+            # Nil 是 Type::Simple("Nil") 名字引用（phase1 探针实测）
+            when RakuAST::Term::Enum  {
+                Reku::Types::T.definite('Bool', True)
+            }
+            when RakuAST::Type::Simple {
+                # my $c = Nil → Type::Simple("Nil")
+                my $n = $node.name.canonicalize;
+                $n eq 'Nil' ?? Reku::Types::T.simple('Nil') !! Nil
+            }
+            # 字符串包裹：QuotedString → 里面的 StrLiteral（其余 quoted 原样）
+            when RakuAST::QuotedString {
+                my $inner;
+                $node.visit-children(-> $c {
+                    if !$inner.defined && $c ~~ RakuAST::Node { $inner = $c }
+                });
+                self!infer-expr($inner)
+            }
+            when RakuAST::Var::Lexical {
+                my $sym = $!symbols.var($node.name);
+                $sym.defined ?? $sym.type !! Nil
+            }
+            # 带括号表达式/单元素列表：取首子节点推断
+            when RakuAST::ApplyListInfix {
+                my $first;
+                $node.visit-children(-> $c {
+                    if !$first.defined && $c ~~ RakuAST::Node
+                        && $c !~~ RakuAST::Infix { $first = $c }
+                });
+                self!infer-expr($first)
+            }
+            # 复合表达式（Infix 运算、方法调用、容器字面量……）→ 未知
+            # （v1 裁剪：不追运算结果类型，宁漏勿误）
+            default { Nil }
+        }
+    }
+
+    # --- 类型节点 → T -----------------------------------------------------
+    method !type-node-to-T($tn) {
+        return Nil unless $tn.defined;
+        given $tn {
+            when RakuAST::Type::Definedness {
+                my $base = $tn.base-type.name.canonicalize;
+                Reku::Types::T.definite($base, $tn.definite)
+            }
+            when RakuAST::Type::Subset {
+                # 直接内联的 subset 节点（my Rat $c where …）：基类在 .traits
+                my $base;
+                for ($tn.traits // ()) -> $trait {
+                    if $trait ~~ RakuAST::Trait::Of {
+                        my $of-type = try $trait.type;
+                        $base = $of-type.defined ?? $of-type.name.canonicalize !! Nil;
+                    }
+                }
+                Reku::Types::T.new(:name($base // 'Mu'), :refined($tn.where.defined.Bool))
+            }
+            when RakuAST::Type::Simple {
+                my $name = $tn.name.canonicalize;
+                my $sub-base = self!subsets.base-of($name);
+                # 引用本文件 subset → 基类名 + 细化标志
+                $sub-base.defined
+                  ?? Reku::Types::T.new(:name($sub-base),
+                                        :refined((self!subsets.refined-of($name) // False).Bool))
+                  !! Reku::Types::T.simple($name)
+            }
+            default { Nil }
+        }
+    }
+
+    # --- 工具 -------------------------------------------------------------
+    method !var-name($node) {
+        if $node ~~ RakuAST::Var::Lexical { return $node.name }
+        if $node ~~ RakuAST::ApplyPostfix {
+            # %h<key> = … 的左值在 .operand
+            return self!var-name($node.operand);
+        }
+        Nil
+    }
+
+    method !reveal(RakuAST::Node:D $n, Str:D $name, Str:D $kind,
+                   Reku::Types::T $type, Bool :$ok, Reku::Types::T :$rt --> Nil) {
+        @!reveals.push: {
+            :line(self!line($n) + 1), :$name, :$kind, :type($type.gist-str),
+            :compat(($ok // True).Bool),
+            :value-type($rt.defined ?? $rt.gist-str !! Nil),
+        };
+    }
+
+    #| reveal 输出行（file:line 的 1 基行号 + 类型）。
+    #| 去重：参数目标同时生成 VarDeclaration::Simple（实测），参数会以
+    #| param + var 两个 kind 各 reveal 一次——已有 param 条目的 var 去掉。
+    method reveal-lines(--> List) {
+        my %has-param = @!reveals.grep({ .<kind> eq 'param' })
+            .map({ "$_<line>|$_<name>" }).Set;
+        my @out;
+        for @!reveals -> %r {
+            my $key = %r<line> ~ '|' ~ %r<name>;
+            my $dup = %r<kind> eq 'var' && ( %has-param{$key}:exists );
+            next if $dup;
+            my $base = "line %r<line>: %r<name> (%r<kind>) = %r<type>";
+            @out.push(%r<kind> eq 'assign' && !%r<compat>
+              ?? $base ~ "  ⚠ 值类型 %r<value-type> 可能不满足"
+              !! $base);
+        }
+        @out.List
+    }
+}
+
+#| 便捷入口：源码 → 推断结果对象。
+our sub infer(Str:D $text, Str:D :$name = '<input>' --> Reku::Types::Infer:D) is export {
+    my $p = Reku::Parse::parse($text, :$name);
+    Reku::Types::Infer.new(:parsed($p))
+}
+
+#| 便捷入口：reveal 行列表（渐进契约——无注解代码 → 空列表）。
+our sub reveal(Str:D $text, Str:D :$name = '<input>' --> List) is export {
+    infer($text, :$name).reveal-lines
+}

@@ -11,6 +11,7 @@
 |---|---|---|
 | `Reku::SourceFiles` | 源文件发现（lib/bin/t/tools/xt + 根散落，统一口径） | ✅ |
 | `Reku::Parse` | 文本 → RakuAST（含同进程重复解析不撞包的 forget 机制、origin/字面量/注释/行列定位） | ✅ |
+| `Reku::Types` | 渐进类型检查 v1：符号表 + 类型格 + 字面量推断 + `reveal`（赋值兼容检查，宁漏勿误） | ✅ v0.2.0 |
 
 ## 路线图（对齐 mypy 的 Raku 版）
 
@@ -30,6 +31,10 @@
     $p.ast;          # RakuAST::CompUnit
     $p.text-of($n);  # 节点原文
     $p.line-of($pos); # 0 基行号
+
+    use Reku::Types;
+    Reku::Types::reveal($source);   # 类型岛 reveal 行列表（无注解 → 无警告）
+    Reku::Types::infer($source).symbols;  # 本文件符号表（变量/例程/subset）
 
 ## 设计原则
 
