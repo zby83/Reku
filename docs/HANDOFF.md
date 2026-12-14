@@ -1,0 +1,70 @@
+# 交接清单（HANDOFF）
+
+> 新会话从这里开始。设计定稿 `docs/DESIGN.md`，阶段计划 `docs/ROADMAP.md`。
+
+## 项目状态（2026-12-14）
+
+- **Reku v0.1.0**：Core 地基已交付并推送。
+- HEAD = `6ccd59b`（本地 = gitee 主仓 = 已核对一致）。
+- github 镜像 `zby83/reku` **未建**（404）——建好后 `git push github master`。
+
+## 环境（Windows + MSYS bash）
+
+- Rakudo Star 2026.11：`C:/rakudo/bin/raku.exe`（不在 PATH，全路径）
+- 工作目录：`C:\Users\Administrator\Reku`
+- 常用命令：
+  - 跑测试：`C:/rakudo/bin/raku.exe -Ilib t/01-basic.rakutest`
+  - 发布预检：`cd C:\Users\Administrator && C:/rakudo/bin/raku.exe -Iraku-pm/lib raku-pm/bin/raku-pm.raku check Reku`
+  - 刷 provides：同上目录下 `… raku-pm.raku refresh Reku`
+- git 身份已配（本仓库级：skyter10086 / skyter10086@aliyun.com）
+- 远端：origin=gitee（主）、github=zby83 镜像
+
+## 目录结构
+
+```
+lib/Reku.rakumod           主模块（路线图注释）
+lib/Reku/SourceFiles.rakumod   文件发现
+lib/Reku/Parse.rakumod         解析 + forget + 定位（unit module，our sub parse）
+t/01-basic.rakutest        15 断言
+docs/DESIGN.md  docs/ROADMAP.md  docs/HANDOFF.md
+META6.json / README.md / Changes / .gitignore
+```
+
+## 结构惯例（与 RakuPM 同一作者手感）
+
+- 对外入口 `unit class` + `method`（Reku::SourceFiles 同款）；
+  纯函数命名空间 `unit module` + `our sub`（Reku::Parse 同款）
+- 中文 commit；版本三处同步（META6 / README / Changes——README 现在
+  还没有版本行，补 lint/版本纪律时对齐 raku-pm 的三处口径）
+- 每条规则必有阴性对照；检测不确定不报；baseline 棘轮配静态建议
+- 防假绿：子进程零输出/JSON 非法必须报出来，不静默吞
+
+## 已知坑速查（全部实测在案，写代码前过一眼）
+
+1. `-e` 下 `$*PROGRAM` 是 `'-e'`（子进程驱动要绑定为目标文件）
+2. Raku 续行只认行尾运算符（`&&` 挂行首 → Missing block）
+3. `my int/num/str` 原生类型禁止 `:=`（编译错）
+4. `.=` 是 `ApplyDottyInfix + DottyInfix::CallAssign`（写检测别漏）
+5. Raku 签名不支持联合类型（`Int|Str $x` → Malformed parameter；用 subset）
+6. `Positional @a` 是**元素类型**约束（拒 Array/List）；sigil 即类型约束
+7. `RakuAST::Macro` 本运行时不存在
+8. Windows raku 父进程 `print`→stdout 被 CRT 翻 CRLF（管道捕获/spurt 干净；
+   取证走 Raku 侧比较，别用 shell 重定向 diff）
+9. `RakuAST::CompUnit` 没有 `.statements`（walk visit-children）
+10. 测试临时目录：`LEAVE remove-tree($d) if $d ~~ IO::Path && $d.e`
+    （LEAVE 早注册时变量可能还是 Any）
+11. Proc::Async 缓冲用 Array 进 Pair（标量是值快照）；非零退出
+    `await` 抛 X::Proc::Unsuccessful 要 try
+12. 同进程重复解析同一 unit module 撞 Redeclaration → forget-packages
+    （Reku::Parse 已带三修）+ 子进程隔离
+
+## 下一步（新会话第一件事）
+
+按 `docs/ROADMAP.md` Phase 0：RakuAST 类型节点 API 探测。
+参考技能 `raku-toolchain`（Phase 0 惯例 + RakuAST API 面）。
+
+单字母指令惯例（与 raku-pm 会话同）：用户会说 A/B/C/… 或「继续」，
+当前候选项：
+- **P0**：Phase 0 探测（推荐起点）
+- **M**：fmt/lint 先迁移（提前拿到两个成熟工具，types 后行）
+- **S**：先铺 `reku` CLI 骨架 + 门禁接线（早立门禁早受益）
