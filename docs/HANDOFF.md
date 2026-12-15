@@ -173,14 +173,13 @@ META6.json / README.md / Changes / .gitignore
 Phase 0–4 + v1.0.0 定型 + 门禁体系**已全部完成**（见上文各版本段）。
 当前候选项：
 
-- **L**：lint prefer-bind 降噪（存量 183 条 hint）。已定方向：门禁
-  `--quiet` 本就静默（勿再为门禁降噪）；裸全库批量 `:=` 否决（rw 传参
-  跨作用域，bind-then-write 审计网只覆盖本文件直接赋值）。**首选 =
-  baseline 棘轮，机制已实测可用**（`--write-baseline` 记档 → 复扫传
-  `--baseline` 豁免，raku-pm 862→0 同款；不传 --baseline 不豁免是
-  显式开关设计）。待办 = 实际执行：全库记档冻结 183 存量（lint-baseline.json
-  是否入库届时定；钩子 --quiet 已静默可不传 --baseline）。小瑕疵 =
-  write-baseline 模式记档后仍打印「发现 N 个问题」两行并存，语义可精简。
+- **L**：lint prefer-bind 降噪（存量 183 条 hint）——**已完成（棘轮
+  上线）**：门禁 `--quiet` 本就静默；裸全库批量 `:=` 否决（rw 传参跨
+  作用域，bind-then-write 只覆盖本文件直接赋值）；`lint-baseline.json`
+  已入库（138 条去重指纹 → `lint . --baseline` 豁免全部 183、新增点名
+  拦，raku-pm 862→0 同款纪律，clone 即得豁免）。日常手动全扫请带
+  `--baseline`；钩子 --quiet 无需传。小瑕疵：write-baseline 模式记档后
+  仍打印「发现 N 个问题」两行并存，语义可精简（未修）。
 - **A**：strict-all 档收口（W-STRICT 完整语义 + baseline 存量豁免）
 - **N**：no-method 检查点（Stubs 方法签名已提取，差存在性查询）
 - **R**：发布到 zef 生态（raku-pm publish Reku，需 RAKUPM_AUTHOR_AUTH）
