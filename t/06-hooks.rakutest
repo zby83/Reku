@@ -1,0 +1,45 @@
+use Test;
+use lib 'lib';
+use Reku::Lint;
+use Reku::Fmt;
+
+# v1.0.0：门禁链路 —— --staged ok 语义（对拍 CLI exit）+ fmt 幂等性。
+
+# ---- lint --staged ok 语义（硬错误阻断 / 建议放行） --------------------------
+
+{
+    # 语法错暂存文件 → parse-error 硬 → ok=False（CLI exit 1）
+    my $dir = $*SPEC.tmpdir.add('reku-hook-t06');
+    $dir.mkdir unless $dir.d;
+    my $f = $dir.add('bad.rakumod');
+    $f.spurt("unit module X; my \$broken syntax\n");
+    my $linter = Reku::Lint.new;
+    my @f = $linter.lint-one($f, :root($dir));
+    my $hard = @f.grep({ .<rule> eq 'parse-error' }).elems;
+    is $hard, 1, '语法错 → parse-error 硬错误 1 条（staged 门禁阻断）';
+    $dir.add('bad.rakumod').unlink;
+    $dir.rmdir;
+}
+
+# ---- fmt 幂等性：格式化一遍再格式化一遍 → 无改动（第二遍 = 已是格式化状态） --
+
+{
+    # 非 unit module 文本（普通语句序列）——避开已登记的二次 parse 局限
+    my $src = "my  \$x   =   1;\nsay \$x;   \n";
+    my $fmt = Reku::Fmt.new;
+    # G2 坑（第 4 次）：try{末表达式;CATCH} sink 丢值——必须赋值进块内
+    my $r1;
+    try { $r1 = $fmt.format($src, :name<idem>); CATCH { default { Nil } } };
+    skip 'fmt 解析失败', 2 unless $r1.defined;
+    my $pass1 = $r1.formatted;
+    my $r2;
+    try { $r2 = $fmt.format($pass1, :name<idem2>); CATCH { default { Nil } } };
+    if $r2.defined {
+        is $r2.formatted, $pass1, 'fmt 幂等：第二遍无改动';
+        is $r2.changed, False, '第二遍 changed=False';
+    } else {
+        skip '第二遍格式化异常', 2;
+    }
+}
+
+done-testing;

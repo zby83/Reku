@@ -1,5 +1,35 @@
 # Changes
 
+## 1.0.0 - 2026-12-14
+
+> 本版本起 Reku 达到 ROADMAP 定义的生产质量定型（门禁体系完整 + 全语料
+> 真实审计通过）。1.0.0 相对 0.6.1 的增量：
+
+
+- **生产质量定型**：
+  - **fork 版语料审计**（`tools/probes/corpus-check-fork.raku`，每文件一
+    子进程——同进程多文件 parse 会状态污染卡死，实测 Duckula 首文件后挂；
+    子进程是 Lint/fmt 已验证的架构）：
+    Duckula 109 文件（70 checked）+ raku-pm 199 文件（149 checked）
+    **零诊断零误报**；raku-pm 3 个工具文件 parse-fail 为跨项目依赖
+    （NamedArgCheck 不在 Reku 库链，环境性 skip，`raku -c` 在其自身上下文
+    全过）。Reku 自库 18 checked，唯一诊断是 t/03 的故意阳性用例
+    （检查器抓到测试文件里的类型岛——功能证据）。
+  - **⚠ 重要更正**：0.3–0.5 会话内报告的「333 文件零误报」审计口径有
+    **假绿**——corpus-check v2/v3 的 `try{report();CATCH}` 命中 G2 sink
+    丢值坑，全部诊断被吞成空（v0.6.0 的 lint 语料回归是独立工具链、不受
+    此影响）。G2 坑精确边界实测：`my $x = try { expr; CATCH {} }` → Nil
+    （丢值）；`try { $x = expr; … }` 与裸 `try expr` → 正常。受影响脚本
+    （corpus-check / corpus-fmt-idempotent / t/06）已全部改为赋值形。
+  - **预提交钩子**：v0.6.0 已装（`reku lint --staged --quiet`，绝对路径
+    生成式安装）；本轮端到端复验通过（语法错暂存阻断 exit 1，正常暂存
+    放行）。本轮新增的 fmt --staged --check 双阻断为**候选增量**，未合入
+    （0.6.0 的 install-hooks 是生成式单命令，扩展需改模板，待议）。
+  - fmt 幂等性回归驱动 `corpus-fmt-idempotent.raku`（第二遍 changed=False）
+    + fork 版审计 `corpus-check-fork.raku`（每文件一子进程，对齐 Lint 架构；
+    同进程多文件 parse 会状态污染卡死——实测 Duckula 首文件后挂）。
+- 六套测试 117 断言全绿（15+36+30+22+11+3）。
+
 ## 0.6.1 - 2026-12-14
 
 - **fix(lint)：子进程崩溃不再炸整轮** —— `await` 未包 `try`，单个文件让

@@ -62,9 +62,11 @@ reveal 悬浮提示。typecache 是增量地基。官方接管 RakuNavigator 的
 | 版本 | 内容 |
 |---|---|
 | 0.1.0 ✅ | Core 地基（SourceFiles + Parse，15 断言） |
-| 0.2.0 | Phase 0–1：types --reveal 单文件推断 |
-| 0.3.0 | Phase 2：检查器 + 三档 + baseline |
-| 0.4.0 | Phase 3：Stubs + typecache |
-| 0.5.0 | Phase 4：fmt/lint 迁移 + reku CLI |
-| 0.6.0 | 语料回归（raku-pm+Duckula 零误报）+ 预提交钩子 + 16 条误报清零 |
-| 1.0.0 | 生产质量定型（全语料零误报 + 门禁体系完整） |
+| 0.2.0 ✅ | Phase 0–1：types --reveal 单文件推断 |
+| 0.3.0 ✅ | Phase 2：检查器 + 三档 + baseline |
+| 0.4.0 ✅ | Phase 3：Stubs + typecache |
+| 0.5.0 ✅ | Phase 4：fmt/lint 迁移 + reku CLI |
+| 0.5.1 ✅ | t/05 夹具 [ %(...) ] 摊平坑修复 + 结构回归断言 |
+| 0.6.0 ✅ | 语料回归 + 预提交钩子 + 16 条误报清零 |
+| 0.6.1 ✅ | lint 子进程崩溃不炸整轮 + Var::Package .name 坑 + corpus lint 串行 |
+| 1.0.0 ✅ | 生产质量定型：fork 版真实语料审计（Duckula 70 / raku-pm 149 文件零诊断）+ 门禁体系完整 + 六套 117 断言 |
