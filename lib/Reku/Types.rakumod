@@ -67,9 +67,29 @@ my %supertype-of =
 #| 本文件 subset 声明表：名字 → 基类名 + 谓词已知标志。
 class Reku::Types::Subsets {
     has %!table;   # Str => %(:base(Str), :refined(Bool))
+    #| 本文件 class → 父类名（Check/Infer 从 Symbols.class-parent 灌入；
+    #| accepts 用它判子类 → 父类标注的兼容，Plan::Filter → Plan 实测）。
+    has %!parents;
 
     method declare(Str:D $name, Str:D $base, Bool:D $refined --> Nil) {
         %!table{$name} = %( :$base, :$refined );
+    }
+
+    #| 灌入本文件 class 继承链（去重；父类只记直系——accepts 沿链上溯）。
+    method set-parent(Str:D $class, Str:D $parent --> Nil) {
+        %!parents{$class} = $parent;
+    }
+
+    #| 沿父链上溯找目标名（最多 8 层防环）；找到 = 子类兼容父类标注。
+    method inherits(Str:D $class, Str:D $target --> Bool:D) {
+        my $cur = $class;
+        loop (my $i = 0; $i < 8; $i++) {
+            my $p = %!parents{$cur};
+            last unless $p.defined;
+            return True if $p eq $target;
+            $cur = $p;
+        }
+        False
     }
 
     method lookup(Str:D $name) { %!table{$name} }
@@ -139,6 +159,9 @@ class Reku::Types::T {
         # 内置父类格（Int ~~ Numeric、Num ~~ Real、CompUnit ~~ Node…）：
         # 表只收确定的边，查不到就继续往下（放行方向，不误报）。
         return True if $tname ∈ (%supertype-of{$vname} // ());
+        # 本文件类继承链（class-parent 灌入 Subsets）：`class Filter is Plan`
+        # 返回 Filter 满足 `--> Plan`（Plan.rakumod 实测误报）
+        return True if $subs.inherits($vname, $tname);
         # 原生数值互转（int → uint32 等）：运行时自动 coerce（实测通过）
         return True if (%native-to-box{$!name}:exists)
                    && (%native-to-box{$target.name}:exists);
@@ -227,6 +250,11 @@ class Reku::Types::Infer {
     submethod TWEAK(--> Nil) {
         $!symbols = Reku::Types::Symbols.new;
         self!scan($!parsed.ast, my %seen);
+        # class 继承链灌进 Subsets（accepts 的子类→父类标注兼容用；
+        # class-parent 在 scan 中填好，此时灌入即只读期）
+        for $!symbols.class-parent.kv -> $c, $p {
+            $!symbols.subsets.set-parent($c, $p);
+        }
     }
 
     #| 符号表（扫描完成后只读使用）。
