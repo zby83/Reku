@@ -50,6 +50,11 @@ sub resolve-type-obj(Str:D $name --> Mu) {
 sub core-can(Str:D $type-name, Str:D $method) {
     my $t = resolve-type-obj($type-name);
     return Nil unless $t.defined || $t.^name eq $type-name;
+    # 角色（role）的 .can 不权威：Callable 的实例可能是 Block/Routine，
+    # 类型对象上 Callable.can('arity') = False 但实调成功（Duckula Arrow
+    # 实测）——角色 → 未知（Nil）放行，判断交运行时。
+    my $how := (try { $t.HOW.^name }) // '';
+    return Nil if $how.contains('Role');
     my $ok;
     try { $ok = so $t.can($method); CATCH { default { Nil } } };
     $ok.Bool

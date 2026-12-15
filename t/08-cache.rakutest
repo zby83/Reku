@@ -1,0 +1,70 @@
+use Test;
+use lib 'lib';
+use JSON::Fast;
+use Reku::TypesFork;
+
+# v1.1.0：types 增量缓存（Reku::TypesFork CACHE-FILE）——文件级结果复用。
+# 键控 = sha1(内容) | 档位 | CACHE-SCHEMA | Reku 版本；只缓存成功结果。
+# 这里盯住：冷/热、改一文件只重算一个、档位变化失效、损坏兜底、
+# :!cache 不读不写。
+
+sub rm-rf(IO::Path:D $p) {
+    if $p.d {
+        for $p.dir -> $c { rm-rf($c) }
+        $p.rmdir;
+    }
+    elsif $p.e {
+        $p.unlink;
+    }
+}
+
+my $root = $*TMPDIR.add("reku-cache-{$*PID}-" ~ now.floor);
+$root.mkdir;
+LEAVE { try rm-rf($root) }
+
+my $good = $root.add('good.rakumod');
+my $bad  = $root.add('bad.rakumod');
+$good.spurt("my Str \$s = 'ok';\n");
+$bad.spurt("my Int \$x = 0;\n\$x = \"s\";\n");
+my @files = ($good, $bad).List;
+my $cache = $root.add('.reku-cache.json');
+
+# 1. 冷启动：两文件都走子进程，缓存写出
+my $r1 := Reku::TypesFork::scan(@files, $root, :jobs(2));
+is $r1<parsed>, 2, '冷启动：2 文件重算';
+is $r1<cached>, 0, '冷启动：0 缓存命中';
+ok $cache.f, '冷启动：缓存文件已写出';
+
+# 2. 热启动：全命中，诊断与冷启动一致
+my $r2 := Reku::TypesFork::scan(@files, $root, :jobs(2));
+is $r2<cached>, 2, '热启动：2 文件命中';
+is $r2<parsed>, 0, '热启动：0 重算';
+is (@($r2<results>).map({ @($_.<diags> // ()).list }).flat)
+     .grep({ .contains('E-ASSIGN') }).elems, 1,
+   '热启动：缓存诊断与冷启动一致（E-ASSIGN 仍在）';
+
+# 3. 改一个文件：只重算那一个
+$good.spurt("my Str \$s = 'changed';\n");
+my $r3 := Reku::TypesFork::scan(@files, $root, :jobs(2));
+is $r3<parsed>, 1, '改 1 文件：只重算 1';
+is $r3<cached>, 1, '改 1 文件：另 1 命中';
+
+# 4. 档位变化：全部失效
+my $r4 := Reku::TypesFork::scan(@files, $root, :jobs(2), :level<strict>);
+is $r4<parsed>, 2, '档位变化：全部重算';
+is $r4<cached>, 0, '档位变化：0 命中';
+
+# 5. 缓存损坏：当冷启动，不炸，并重建
+$cache.spurt('{broken json');
+my $r5 := Reku::TypesFork::scan(@files, $root, :jobs(2));
+is $r5<parsed>, 2, '缓存损坏：全量重算不崩';
+my $rebuilt := try { from-json($cache.slurp) };
+ok $rebuilt ~~ Hash && $rebuilt<files> ~~ Hash, '缓存损坏后已重建为合法 JSON';
+
+# 6. :!cache：不读不写
+my $before := $cache.slurp;
+my $r6 := Reku::TypesFork::scan(@files, $root, :jobs(2), :cache(False));
+is $r6<parsed>, 2, ':!cache：全量重算';
+is $cache.slurp, $before, ':!cache：不写缓存文件';
+
+done-testing;

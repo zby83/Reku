@@ -30,7 +30,8 @@ sub usage(--> Nil) {
                          --lenient 时无法 parse 的文件不阻断退出码）
       lint  [目录]        四规则静态检查（--staged / --baseline / --write-baseline）
       types [目录]        渐进类型检查（--no-reveal 关闭揭示；--strict /
-                          --strict-all / --baseline / --write-baseline）
+                          --strict-all / --baseline / --write-baseline；
+                          --no-cache 绕过增量缓存，全量重算）
 
     常用选项：
       --quiet             静默（只看退出码）
@@ -45,7 +46,7 @@ sub parse-args(@args --> Hash) {
     my %o = :subcmd(''), :dir('.'), :quiet(False), :jobs(8),
             :check(False), :staged(False), :baseline(False),
             :write-baseline(False), :write(False), :strict(False), :strict-all(False),
-            :reveal(True), :lenient(False), :version(False);
+            :reveal(True), :lenient(False), :version(False), :no-cache(False);
     my @pos;
     for @args -> $a {
         given $a {
@@ -59,6 +60,7 @@ sub parse-args(@args --> Hash) {
             when '--strict'          { %o<strict> = True }
             when '--strict-all'      { %o<strict-all> = True }
             when '--no-reveal'       { %o<reveal> = False }
+            when '--no-cache'        { %o<no-cache> = True }
             when '--lenient'         { %o<lenient> = True }
             when '--version' | '-V'  { %o<version> = True }
             when '--help' | '-h'     { %o<help> = True }
@@ -165,7 +167,8 @@ sub cmd-types(%o --> Int) {
     # 是唯一可靠路径。reveal 由子进程一起产（JSON 回传），父进程只做
     # baseline 比对与输出。
     my $scan := Reku::TypesFork::scan(@files.List, $root,
-        :level($level.Str), :jobs(%o<jobs>), :reveal(%o<reveal>.Bool));
+        :level($level.Str), :jobs(%o<jobs>), :reveal(%o<reveal>.Bool),
+        :cache(!%o<no-cache>));
     for @($scan<results>) -> %r {
         my $name = %r<file>;
         if %r<skip> {
@@ -220,8 +223,8 @@ sub cmd-types(%o --> Int) {
     }
 
     unless %o<quiet> {
-        say "==> reku types：{$root}（{$scan<parsed>} 解析 / {$scan<failed>} 失败 / "
-          ~ "{$scan<skipped>} 跳过，$count 条诊断）";
+        say "==> reku types：{$root}（{$scan<parsed>} 重算 / {$scan<cached>} 缓存命中 / "
+          ~ "{$scan<failed>} 失败 / {$scan<skipped>} 跳过，$count 条诊断）";
         say $all-ok ?? "  ✓ 通过" !! "  ✗ 有阻断诊断（E-ASSIGN/E-RET/E-ARG/E-METHOD）";
     }
     $all-ok ?? 0 !! 1

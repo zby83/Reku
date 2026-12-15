@@ -250,5 +250,15 @@ SRC
     try { Reku::Check::report("no-such-sub(1);\n", :name<nm6>); CATCH { default { $died = True } } };
     ok $died, 'no-method：sub typo 由编译器拦（parse 层 die，非 E-METHOD）';
 }
+{
+    # role 类型的 .can 不权威（Duckula Arrow 实测）：Callable.can('arity')
+    # 是 False，但 Callable 实例（Block/Routine）实调成功 → 放行。
+    my $src := q:to/SRC/;
+my Callable $c = &say;
+$c.arity();
+SRC
+    is (+Reku::Check::report($src, :name<nm7>).List.grep({ .contains('E-METHOD') })).Int,
+      0, 'no-method：role 类型（Callable）放行（.can 不权威）';
+}
 
 done-testing;

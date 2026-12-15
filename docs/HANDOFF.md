@@ -123,6 +123,21 @@
   （原候选「fmt --staged --check 接 pre-commit」已完成——钩子现为三步：
   版本三处一致 → lint --staged → fmt --staged --check --lenient。）
 
+## v1.1.0 已完成（2026-12-15）——增量缓存（types 温启动 1.4s）
+
+- `Reku::TypesFork` 加文件级结果缓存：`<root>/.reku-cache.json`，条目 =
+  tag + diags + reveal；tag = `nqp::sha1(内容)` | 档位 | CACHE-SCHEMA |
+  Reku 版本。只缓存成功结果；损坏/schema 不符 → 当冷启动并重建。
+  CLI 默认走缓存，`--no-cache` 绕过；summary 增「重算 / 缓存命中」。
+- 实测 Duckula 109 文件：冷 63s → 温 1.4s；改 1 文件只重算 1。
+- ⚠ 键成立的依据：CLI types 尚未接跨文件 stubs（诊断只依赖本文件 +
+  档位 + 版本）。接 stubs 时必须把依赖哈希纳入 tag。
+- 顺带修 no-method 的 role 误报：`Callable.can('arity')` 为 False 但
+  `Callable:D` 实例（Block/Routine）实调成功 → `core-can` 见 role HOW
+  返回未知放行（Duckula strict-all 新标注暴露）。
+- t/08-cache（14 断言）。验收：九套 161 断言全绿；Duckula diags 2 → 1
+  （仅 `IO::Path.rmtree` 已知残余）。
+
 ## 环境（Windows + MSYS bash）
 
 - Rakudo Star 2026.11：`C:/rakudo/bin/raku.exe`（不在 PATH，全路径）

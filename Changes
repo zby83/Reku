@@ -1,5 +1,30 @@
 # Changes
 
+## 1.1.0 - 2026-12-15
+
+- **types 增量缓存（`Reku::TypesFork`，文件级结果复用）** —— 85 分钟差距的
+  最大杠杆（benchmark-vs-peers.md §四.2）：
+  - 缓存文件 `<root>/.reku-cache.json`，条目 = tag + diags + reveal；
+    tag = `nqp::sha1(内容)` | 档位 | CACHE-SCHEMA | Reku 版本（META6 单一
+    事实源）。任一变化 → 该文件重算。只缓存成功结果（失败/跳过不缓存 ——
+    环境错误不钉死）；缓存损坏 / schema 不符 → 当冷启动（不炸）并重建；
+    `sorted-keys` 写出（输出稳定可 diff）。
+  - CLI：`reku types` 默认走缓存；`--no-cache` 全量重算；summary 增
+    「重算 / 缓存命中」计数。
+  - 实测 Duckula 109 文件：冷 63s → 温 1.4s（0 重算 / 109 命中）；
+    改 1 文件只重算 1（1 重算 / 108 命中）。
+  - ⚠ 键成立的依据：CLI types 的跨文件依赖未接入（子进程不传 stubs），
+    诊断只依赖本文件内容 + 档位 + 版本。将来接入 stubs 必须把依赖文件
+    哈希纳入 tag（或在 tag 里加依赖集哈希）。
+- **fix(no-method)：role 类型的 `.can` 不权威** —— `Callable.can('arity')`
+  为 False，但 `Callable:D` 实例（Block/Routine）实调成功（Duckula
+  strict-all 新标注暴露的误报）；`core-can` 见 role HOW → 返回未知放行。
+  t/03 增断言（nm7）。
+- t/08-cache（14 断言）：冷/热、改 1 文件只重算 1、档位失效、损坏兜底、
+  `:!cache` 不读不写。
+- 验收：九套 161 断言全绿；Duckula 重算后 diags 2 → 1（仅
+  `IO::Path.rmtree` 已知残余）。
+
 ## 1.0.0 - 2026-12-14
 
 > 本版本起 Reku 达到 ROADMAP 定义的生产质量定型（门禁体系完整 + 全语料

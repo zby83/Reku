@@ -3,3 +3,6 @@
 
 # 语料回归报告（每次运行生成，见 tools/corpus-regress.raku --json）
 tools/corpus-regress/latest.json
+
+# types 增量缓存（每次运行生成，见 Reku::TypesFork CACHE-FILE）
+.reku-cache.json
