@@ -1,0 +1,142 @@
+use Test;
+use lib 'lib';
+use JSON::Fast;
+use Reku::Suppress;
+use Reku::Check;
+use Reku::Lint;
+
+# v1.2.0 平台三件套：`# reku: ignore` 抑制注释 / severity 分级 / `.reku.json`。
+# 抑制：行尾 → 本行；独占一行 → 下一行；[code, …] 只抑制指定错误码/规则名。
+# severity：E-*/parse-error=error，W-*/其余 lint=warning，prefer-bind=info。
+
+sub rm-rf(IO::Path:D $p) {
+    if $p.d {
+        for $p.dir -> $c { rm-rf($c) }
+        $p.rmdir;
+    }
+    elsif $p.e {
+        $p.unlink;
+    }
+}
+
+my $root = $*PROGRAM.IO.parent.parent;
+my $raku := $*EXECUTABLE.absolute;
+my $cli := $root.add('bin/reku.raku').absolute;
+sub run-cli(*@args --> Hash) {
+    my $p = run $raku, $cli.Str, |@args, :out, :err;
+    my %r = ( :exitcode($p.exitcode), out => $p.out.slurp(:close),
+              err => $p.err.slurp(:close) );
+    %r
+}
+
+# ---- ignore-map 解析 ---------------------------------------------------------
+{
+    my $t := "my \$x = 1;  # reku: ignore\n";
+    my %m := Reku::Suppress::ignore-map($t);
+    ok %m{1}.defined && (%m{1}{'*'}:exists), '行尾 ignore → 本行全抑制';
+    ok Reku::Suppress::ignored(%m, 1, 'E-ASSIGN'), 'ignored() 命中全抑制';
+    nok Reku::Suppress::ignored(%m, 2, 'E-ASSIGN'), '未标注行不受影响';
+
+    my $t2 := "# reku: ignore\nmy \$y = 2;\n";
+    my %m2 := Reku::Suppress::ignore-map($t2);
+    ok Reku::Suppress::ignored(%m2, 2, 'E-ASSIGN'), '独占一行 → 抑制下一行';
+
+    my $t3 := "my \$z = 3;  # reku: ignore[E-ASSIGN]\n";
+    my %m3 := Reku::Suppress::ignore-map($t3);
+    ok Reku::Suppress::ignored(%m3, 1, 'E-ASSIGN'), '指定码命中';
+    nok Reku::Suppress::ignored(%m3, 1, 'E-RET'), '未列出的码不抑制';
+
+    my $t4 := "my \$w = 4;  # reku: ignore[E-ASSIGN, prefer-bind]\n";
+    my %m4 := Reku::Suppress::ignore-map($t4);
+    ok Reku::Suppress::ignored(%m4, 1, 'prefer-bind'), '多码列表：第二个码也命中';
+
+    # 字符串字面量里的 # 不是注释（引号状态机）
+    my $t5 := "my \$s = 'x # reku: ignore';  \n";
+    my %m5 := Reku::Suppress::ignore-map($t5);
+    nok %m5{1}:exists, '字符串内 # reku: ignore 不生效';
+}
+
+# ---- Check 集成（types 抑制） -----------------------------------------------
+{
+    my $src := q:to/SRC/;
+my Int $x = 0;
+$x = "s";   # reku: ignore
+SRC
+    is +Reku::Check::report($src, :name<ig1>).List, 0, 'types：行尾 ignore 抑制 E-ASSIGN';
+
+    my $src2 := q:to/SRC/;
+my Int $x = 0;
+$x = "s";   # reku: ignore[E-RET]
+SRC
+    is +Reku::Check::report($src2, :name<ig2>).List, 1, 'types：ignore[E-RET] 不抑制 E-ASSIGN';
+
+    my $src3 := q:to/SRC/;
+# reku: ignore
+my Int $x = "s";
+SRC
+    is +Reku::Check::report($src3, :name<ig3>).List, 0, 'types：独占一行抑制下一行';
+}
+
+# ---- severity 分级 -----------------------------------------------------------
+{
+    is Reku::Suppress::severity-of('E-ASSIGN'), 'error', 'E-ASSIGN → error';
+    is Reku::Suppress::severity-of('W-STRICT'), 'warning', 'W-STRICT → warning';
+    is Reku::Suppress::severity-of('prefer-bind'), 'info', 'prefer-bind → info';
+    is Reku::Suppress::severity-of('parse-error'), 'error', 'parse-error → error';
+    is Reku::Suppress::severity-of('unused-use'), 'warning', 'unused-use → warning';
+    ok Reku::Suppress::wanted('E-ASSIGN', 'error'), 'wanted：error 级通过 error 阈值';
+    nok Reku::Suppress::wanted('W-STRICT', 'error'), 'wanted：warning 被 error 阈值滤掉';
+    ok Reku::Suppress::wanted('prefer-bind', 'info'), 'wanted：info 通过 info 阈值';
+    nok Reku::Suppress::wanted('prefer-bind', 'warning'), 'wanted：info 被 warning 阈值滤掉';
+    ok Reku::Suppress::valid-level('error') && Reku::Suppress::valid-level('info')
+       && !Reku::Suppress::valid-level('bogus'), 'valid-level 校验';
+}
+
+# ---- Lint 抑制集成（手写文件 → lint-one） ------------------------------------
+{
+    my $d = $*TMPDIR.add("reku-policy-{$*PID}-" ~ now.floor);
+    $d.mkdir;
+    LEAVE { try rm-rf($d) }
+
+    my $on  = $d.add('on.raku');
+    my $off = $d.add('off.raku');
+    $on.spurt("my \$x = 1;   # reku: ignore[prefer-bind]\n");
+    $off.spurt("my \$x = 1;\n");
+
+    my @a := Reku::Lint.lint-one($on, :root($d));
+    my @b := Reku::Lint.lint-one($off, :root($d));
+    is @a.grep(*<rule> eq 'prefer-bind').elems, 0, 'lint：ignore[prefer-bind] 抑制';
+    is @b.grep(*<rule> eq 'prefer-bind').elems, 1, 'lint：对照（无注释）仍报 prefer-bind';
+}
+
+# ---- CLI：config 文件 + --severity 过滤 --------------------------------------
+{
+    my $d = $*TMPDIR.add("reku-cfg-{$*PID}-" ~ now.floor);
+    $d.mkdir;
+    LEAVE { try rm-rf($d) }
+
+    $d.add('api.rakumod').spurt('our sub f($a) { 1 }' ~ "\n");
+    $d.add('.reku.json').spurt('{"types":{"level":"strict-all"}}');
+
+    # 配置选档：不带 --strict-all 也出 W-STRICT
+    my %r1 = run-cli('types', $d.Str);
+    like %r1<out>, /'W-STRICT'/, 'config types.level=strict-all 生效（无旗标）';
+
+    # 旗标覆盖配置：--strict 盖掉 strict-all → 不报 W-STRICT
+    my %r2 = run-cli('types', $d.Str, '--strict');
+    unlike %r2<out>, /'W-STRICT'/, 'CLI --strict 覆盖 config 的 strict-all';
+
+    # --severity=error 过滤掉 W-STRICT（counting 也不计）
+    my %r3 = run-cli('types', $d.Str, '--severity=error');
+    unlike %r3<out>, /'W-STRICT'/, '--severity=error 过滤 W-STRICT';
+    like %r3<out>, /'0 条诊断'/, '--severity=error：过滤后 0 条';
+
+    # config severity=error 同样生效；CLI --severity=info 覆盖回来
+    $d.add('.reku.json').spurt('{"types":{"level":"strict-all"},"severity":"error"}');
+    my %r4 = run-cli('types', $d.Str);
+    unlike %r4<out>, /'W-STRICT'/, 'config severity=error 生效';
+    my %r5 = run-cli('types', $d.Str, '--severity=info');
+    like %r5<out>, /'W-STRICT'/, 'CLI --severity=info 覆盖 config 的 error';
+}
+
+done-testing;

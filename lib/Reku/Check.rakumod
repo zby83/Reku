@@ -1,6 +1,7 @@
 use experimental :rakuast;
 use Reku::Parse;
 use Reku::Types;
+use Reku::Suppress;
 
 # =============================================================================
 # Reku::Check —— 渐进类型检查器 v2（DESIGN §4.4 五检查点 + §4.5 baseline）。
@@ -428,6 +429,13 @@ class Reku::Check::Checker {
         }
     }
 
+    #| 去掉被 `# reku: ignore` 抑制的诊断（%map 来自 Reku::Suppress::ignore-map）。
+    method drop-ignored(%map --> Nil) {
+        @!diags = @!diags.grep(-> $d {
+            !Reku::Suppress::ignored(%map, $d.line, $d.code)
+        }).List;
+    }
+
     #| 诊断列表（字符串形态，file:line,col code message）。
     method report(--> List) {
         @!diags.map(-> $d { "$.name:{$d.line},{$d.col} {$d.code}  {$d.message}" }).List
@@ -442,8 +450,12 @@ our sub check(Str:D $text, Str:D :$name = '<input>',
     my $p = Reku::Parse::parse($text, :$name);
     my $inf = Reku::Types::Infer.new(:parsed($p),
       :strict-infer($level !=== Reku::Check::Level::default));
-    Reku::Check::Checker.new(:parsed($p), :infer($inf), :$name, :$level,
-      :stub-apis($stubs.List))
+    my $ch = Reku::Check::Checker.new(:parsed($p), :infer($inf), :$name, :$level,
+      :stub-apis($stubs.List));
+    # `# reku: ignore` 抑制（行尾 / 独占一行抑制下一行；可带 [E-ASSIGN, …]）。
+    my %ig := Reku::Suppress::ignore-map($text);
+    $ch.drop-ignored(%ig) if %ig;
+    $ch
 }
 
 #| 便捷入口：源码 → report 行列表。

@@ -59,6 +59,7 @@ unit class Reku::Lint;
 use nqp;
 use JSON::Fast;
 use experimental :rakuast;
+use Reku::Suppress;
 use Reku::Distribution;
 
 # 本模块源码所在 lib/ 目录（开发模式下给子进程 -I 用；安装模式子进程直接从
@@ -184,7 +185,7 @@ my sub export-candidates(
     return %cache{$mod}.List if %cache{$mod}:exists;
     my @cands = $mod;
     with %provides{$mod} -> $rel {
-        my $file = $dir.add($rel);
+        my $file := $dir.add($rel);
         if $file.f {
             my $text = try { $file.slurp };
             my $ast;
@@ -361,7 +362,8 @@ my sub write-set(Src:D $src --> Hash) {
                     <defined Bool so elems end chars codes Str Int Num
                      Numeric Stringy WHAT HOW WHICH gist raku perl message
                      starts-with ends-with contains index rindex substr
-                     contains-any starts-with-any>);
+                     contains-any starts-with-any
+                     f d e r w x l rw trim chomp lc uc tclc flip slurp>);
                 unless $pure {
                     my $base = $n.operand;
                     $base = $base.operand while $base.^name eq 'RakuAST::ApplyPostfix';
@@ -535,6 +537,11 @@ method lint-one(IO::Path $file, IO::Path :$root! --> List) {
     @f.push: |rule-missing-type($src);
     @f.push: |rule-prefer-bind($src);
     @f.push: |rule-bind-then-write($src);
+    # `# reku: ignore` 抑制（行尾 / 独占一行抑制下一行；[rule, …] 可按规则名）
+    my %ig := Reku::Suppress::ignore-map($text);
+    @f = @f.grep(-> $x {
+        !Reku::Suppress::ignored(%ig, $x<line>, $x<rule>)
+    }).List if %ig;
     @f.List
 }
 
@@ -610,9 +617,11 @@ my sub split-baseline(@findings, %counts --> Hash) {
 # ---------------------------------------------------------------------------
 method lint(IO::Path $root, Bool :$quiet = False, Int :$jobs = 8,
             Bool :$baseline = False, Bool :$write-baseline = False,
-            Bool :$staged = False --> Hash) {
+            Bool :$staged = False, Str :$severity = 'info' --> Hash) {
     my $dir = ($root // '.').IO.absolute.IO;
     die "目录不存在：{$dir}" unless $dir.e && $dir.d;
+    die "未知 --severity：{$severity}（可选 error / warning / info）"
+      unless Reku::Suppress::valid-level($severity);
     die "--staged 与 --write-baseline 不能同用：只按暂存文件写基线，\n"
       ~ "  会把其余存量从基线里丢掉（重录基线请去掉 --staged）。"
       if $staged && $write-baseline;
@@ -700,6 +709,13 @@ method lint(IO::Path $root, Bool :$quiet = False, Int :$jobs = 8,
         my %split = split-baseline(@findings, %counts);
         @findings = %split<new>.List;
         $exempt = %split<exempt>;
+    }
+
+    # severity 过滤（--severity=error/warning/info）：只保留达到阈值的问题。
+    # 放在 baseline 之后：write-baseline 永远记全量；展示与 ok 口径按过滤后。
+    # --severity=error ≡ 旧「只拦 parse-error」门禁。
+    if $severity.lc ne 'info' {
+        @findings = @findings.grep({ Reku::Suppress::wanted($_<rule>, $severity) }).List;
     }
 
     unless $quiet {

@@ -1,5 +1,26 @@
 # Changes
 
+## 1.2.0 - 2026-12-15
+
+- **平台三件套（benchmark-vs-peers 剩余功能缺口）**：
+  - **`# reku: ignore` 抑制注释**（新模块 `Reku::Suppress`）：行尾 → 抑制
+    本行；独占一行 → 抑制下一行；`# reku: ignore[E-ASSIGN, prefer-bind]`
+    只抑制列出的错误码/规则名。types（`Check::check` 过滤 diag）与 lint
+    （`lint-one` 过滤 finding）都接入。逐行扫描 + 引号状态机（字符串里的
+    `#` 不算注释）；q//、heredoc、`#`(...)` 不覆盖（已知局限，文档明示）。
+  - **severity 分级**：error（E-ASSIGN/E-RET/E-ARG/E-METHOD / parse-error）
+    > warning（W-STRICT / unused-use / missing-type / bind-then-write）
+    > info（prefer-bind）。CLI `--severity=error|warning|info` 设最低显示
+    级别（默认 info）；过滤口径与计数/阻断一致；lint `--severity=error`
+    ≡ 旧「只拦 parse-error」。
+  - **配置文件 `.reku.json`**（项目根，JSON）：`severity` / `types.level` /
+    `types.cache` / `lint.baseline` / `fmt.indent` / `fmt.width`；CLI 显式
+    旗标覆盖配置；非法 JSON / 非法取值 → die 明示。
+  - 新增 CLI 旗标 `--severity=`、`--indent=`、`--width=`（fmt 透传 indent/width
+    ——此前 fmt CLI 没有这两个旗标）。
+  - 验收：十套 190 断言全绿（新增 t/09-policy 29 断言：抑制解析 / Check
+    集成 / severity 映射 / lint 集成 / CLI config+severity 端到端）。
+
 ## 1.1.0 - 2026-12-15
 
 - **types 增量缓存（`Reku::TypesFork`，文件级结果复用）** —— 85 分钟差距的

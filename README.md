@@ -3,7 +3,7 @@
 **Raku 语言的静态工具集**——解析、检查、格式化、渐进类型检查。
 渐进式路线：100% 保留原生语法，不碰语言核心，只补工具。
 
-**当前版本：1.1.0**（以 `META6.json` 为唯一事实来源）
+**当前版本：1.2.0**（以 `META6.json` 为唯一事实来源）
 
     raku-pm install Reku
 
@@ -54,3 +54,16 @@
 - 解析不执行顶层代码（与 `raku -c` 同语义）；BEGIN 会跑
 - 每文件一个子进程 + 波次并行（RakuAST 同进程重复解析会撞包声明）
 - 子集静态化的基线棘轮：存量豁免、只拦新增
+
+## 平台功能（v1.2.0）
+
+- **抑制注释**：行尾或独占一行写 `# reku: ignore`（可选
+  `[E-ASSIGN, prefer-bind]` 只抑制列出的错误码/规则名；独占一行时抑制下一行）
+- **severity 分级**：`error`（E-* / parse-error）> `warning`（W-STRICT /
+  unused-use / missing-type / bind-then-write）> `info`（prefer-bind）；
+  CLI `--severity=error|warning|info` 设最低显示级别（默认 info）
+- **配置文件** `.reku.json`（项目根；CLI 旗标覆盖）：
+  `severity`、`types.level`（default/strict/strict-all）、`types.cache`、
+  `lint.baseline`、`fmt.indent`、`fmt.width`
+- **增量缓存**：`reku types` 默认按「文件哈希 + 档位 + 版本」复用上次结果
+  （`--no-cache` 绕过），缓存文件 `<项目根>/.reku-cache.json`

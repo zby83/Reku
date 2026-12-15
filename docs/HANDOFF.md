@@ -138,6 +138,17 @@
 - t/08-cache（14 断言）。验收：九套 161 断言全绿；Duckula diags 2 → 1
   （仅 `IO::Path.rmtree` 已知残余）。
 
+## v1.2.0 已完成（2026-12-15）——平台三件套
+
+- `# reku: ignore`（`Reku::Suppress`）：行尾/独占一行抑制；`[code, …]`
+  按错误码/规则名；types 与 lint 都接入；字符串里的 `#` 不算注释。
+- severity：error（E-*/parse-error）> warning（W-*/unused-use/missing-type/
+  bind-then-write）> info（prefer-bind）；CLI `--severity=` 过滤（默认 info）。
+- `.reku.json` 配置（项目根）：severity / types.level / types.cache /
+  lint.baseline / fmt.indent / fmt.width；CLI 旗标覆盖。
+- 新旗标 `--indent=` / `--width=`（fmt 透传）。
+- 验收：十套 190 断言全绿（t/09-policy 29 断言）。
+
 ## 环境（Windows + MSYS bash）
 
 - Rakudo Star 2026.11：`C:/rakudo/bin/raku.exe`（不在 PATH，全路径）

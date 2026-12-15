@@ -13,6 +13,7 @@ use Reku::TypesFork;
 use Reku::Fmt;
 use Reku::Types;
 use Reku::Check;
+use Reku::Suppress;
 use Reku::SourceFiles;
 
 #| usage 文本。
@@ -36,6 +37,15 @@ sub usage(--> Nil) {
     常用选项：
       --quiet             静默（只看退出码）
       --jobs=N            波次并行数（默认 8）
+      --severity=LEVEL    最低显示级别：error / warning / info（默认 info）
+      --indent=N          缩进宽度（fmt，默认 4）
+      --width=N           行宽（fmt，默认 80）
+
+    配置文件：项目根 `.reku.json`（键：severity / types.level /
+      types.cache / lint.baseline / fmt.indent / fmt.width）；CLI 旗标覆盖。
+
+    抑制注释：行尾或独占一行写 `# reku: ignore`（可选 `[E-ASSIGN, prefer-bind]`
+      只抑制指定错误码/规则名；独占一行时抑制下一行）。
 
     详见 docs/DESIGN.md / docs/ROADMAP.md。
     HELP
@@ -46,22 +56,32 @@ sub parse-args(@args --> Hash) {
     my %o = :subcmd(''), :dir('.'), :quiet(False), :jobs(8),
             :check(False), :staged(False), :baseline(False),
             :write-baseline(False), :write(False), :strict(False), :strict-all(False),
-            :reveal(True), :lenient(False), :version(False), :no-cache(False);
+            :reveal(True), :lenient(False), :version(False), :no-cache(False),
+            :severity('info'), :indent(4), :width(80);
+    my %explicit;    # 显式给过的旗标（配置文件只填没给过的）
     my @pos;
     for @args -> $a {
         given $a {
-            when '--quiet' | '-q'    { %o<quiet> = True }
-            when /^ '--jobs=' (\d+)/ { %o<jobs> = max(1, +$0) }
-            when '--check'           { %o<check> = True }
-            when '--staged'          { %o<staged> = True }
-            when '--baseline'        { %o<baseline> = True }
-            when '--write-baseline'  { %o<write-baseline> = True }
-            when '--write'           { %o<write> = True }
-            when '--strict'          { %o<strict> = True }
-            when '--strict-all'      { %o<strict-all> = True }
-            when '--no-reveal'       { %o<reveal> = False }
-            when '--no-cache'        { %o<no-cache> = True }
-            when '--lenient'         { %o<lenient> = True }
+            when '--quiet' | '-q'    { %o<quiet> = True; %explicit<quiet> = True }
+            when /^ '--jobs=' (\d+)/ { %o<jobs> = max(1, +$0); %explicit<jobs> = True }
+            when '--check'           { %o<check> = True; %explicit<check> = True }
+            when '--staged'          { %o<staged> = True; %explicit<staged> = True }
+            when '--baseline'        { %o<baseline> = True; %explicit<baseline> = True }
+            when '--write-baseline'  { %o<write-baseline> = True; %explicit<write-baseline> = True }
+            when '--write'           { %o<write> = True; %explicit<write> = True }
+            when '--strict'          { %o<strict> = True; %explicit<strict> = True }
+            when '--strict-all'      { %o<strict-all> = True; %explicit<strict-all> = True }
+            when '--no-reveal'       { %o<reveal> = False; %explicit<no-reveal> = True }
+            when '--no-cache'        { %o<no-cache> = True; %explicit<no-cache> = True }
+            when '--lenient'         { %o<lenient> = True; %explicit<lenient> = True }
+            when /^ '--severity=' (.+) $/ {
+                die "未知 --severity：$0（可选 error / warning / info）"
+                  unless Reku::Suppress::valid-level(~$0);
+                %o<severity> = ~$0;
+                %explicit<severity> = True;
+            }
+            when /^ '--indent=' (\d+) $/ { %o<indent> = +$0; %explicit<indent> = True }
+            when /^ '--width=' (\d+) $/  { %o<width> = +$0; %explicit<width> = True }
             when '--version' | '-V'  { %o<version> = True }
             when '--help' | '-h'     { %o<help> = True }
             default {
@@ -72,7 +92,49 @@ sub parse-args(@args --> Hash) {
     }
     %o<subcmd> = shift @pos if @pos.elems;   # 先取子命令，剩下的才是目录
     %o<dir> = @pos[0] if @pos.elems;
+    %o<explicit> = %explicit;
     %o
+}
+
+#| 配置文件 `.reku.json`（项目根）：只填 CLI 没显式给过的旗标。
+#| 键：severity / types.level / types.cache / lint.baseline / fmt.indent / fmt.width。
+sub apply-config(%o --> Nil) {
+    my $path := %o<dir>.IO.add('.reku.json');
+    return unless $path.f;
+    my $cfg;
+    try { $cfg = from-json($path.slurp); CATCH { default { Nil } } };
+    die "配置文件解析失败：{$path}" unless $cfg ~~ Hash;
+    my %ex := %o<explicit>;
+    if !(%ex<severity>:exists) && $cfg<severity> ~~ Str && $cfg<severity>.chars {
+        die "配置 severity 非法：{$cfg<severity>}（error / warning / info）"
+          unless Reku::Suppress::valid-level($cfg<severity>);
+        %o<severity> = $cfg<severity>.lc;
+    }
+    if $cfg<types> ~~ Hash {
+        my $lv := $cfg<types><level>;
+        if $lv ~~ Str && $lv.chars && !(%ex<strict>:exists) && !(%ex<strict-all>:exists) {
+            given $lv.lc {
+                when 'strict'     { %o<strict> = True }
+                when 'strict-all' { %o<strict-all> = True }
+                when 'default'    { }
+                default { die "配置 types.level 非法：$lv（default / strict / strict-all）" }
+            }
+        }
+        if $cfg<types><cache> ~~ Bool && !(%ex<no-cache>:exists) {
+            %o<no-cache> = True unless $cfg<types><cache>;
+        }
+    }
+    if $cfg<lint> ~~ Hash && $cfg<lint><baseline> ~~ True
+       && !(%ex<baseline>:exists) && !(%ex<write-baseline>:exists)
+       && !(%ex<staged>:exists) {
+        %o<baseline> = True;
+    }
+    if $cfg<fmt> ~~ Hash {
+        %o<indent> = +$cfg<fmt><indent>
+          if $cfg<fmt><indent> ~~ Int && !(%ex<indent>:exists);
+        %o<width>  = +$cfg<fmt><width>
+          if $cfg<fmt><width> ~~ Int && !(%ex<width>:exists);
+    }
 }
 
 #| 静音 $*ERR 跑 &body（types 解析告警不污染 stdout）。
@@ -87,7 +149,7 @@ sub silently(&body) {
 sub cmd-fmt(%o --> Int) {
     my $fmt = Reku::Fmt.new;
     my $r = $fmt.fmt(%o<dir>.IO, :quiet(%o<quiet>), :jobs(%o<jobs>),
-                     :staged(%o<staged>));
+                     :staged(%o<staged>), :indent(%o<indent>), :width(%o<width>));
     for @($r<results>).grep({ .<error>.defined }) -> $e {
         say "fmt {$e<path>.absolute}: {$e<error>}";
     }
@@ -129,7 +191,7 @@ sub cmd-lint(%o --> Int) {
     my $r = $linter.lint(
         %o<dir>.IO, :quiet(%o<quiet>), :jobs(%o<jobs>),
         :baseline(%o<baseline>), :write-baseline(%o<write-baseline>),
-        :staged(%o<staged>));
+        :staged(%o<staged>), :severity(%o<severity>));
     $r<ok> ?? 0 !! 1
 }
 
@@ -187,6 +249,10 @@ sub cmd-types(%o --> Int) {
         my $text;
         try { $text = $root.add($name).slurp; CATCH { default { Nil } } };
         for @(%r<diags>) -> $line {
+            # --severity 过滤（error/warning/info）：只看达到阈值的问题；
+            # 过滤掉的不计数、不阻断（口径与展示一致）。
+            my $dcode := ($line.split(/\s+/, 3)[1] // '');
+            next unless Reku::Suppress::wanted($dcode, %o<severity>);
             my $fp-line = '';
             if $text.defined {
                 my ($loc, $code, $msg) = $line.split(/\s+/, 3);
@@ -247,7 +313,7 @@ sub baseline-json(%by-file --> Str:D) {
 sub cmd-check(%o --> Int) {
     my $linter = Reku::Lint.new;
     my $lr = $linter.lint(%o<dir>.IO, :quiet(True), :jobs(%o<jobs>),
-                          :staged(%o<staged>));
+                          :staged(%o<staged>), :severity(%o<severity>));
     my $hard-lint = so @($lr<findings>).grep({ .<rule> eq 'parse-error' }).elems;
     my $fmt = Reku::Fmt.new;
     my $fr = $fmt.fmt(%o<dir>.IO, :quiet(True),
@@ -289,6 +355,7 @@ unless %o<subcmd>.chars {
     usage();
     exit 2;
 }
+apply-config(%o);
 my $code = do given %o<subcmd> {
     when 'fmt'   { cmd-fmt(%o) }
     when 'lint'  { cmd-lint(%o) }
