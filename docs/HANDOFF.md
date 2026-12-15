@@ -164,6 +164,11 @@
   E-RET 误报（raku-pm Fmt/Source.rakumod 2 条）→ accepts 对 `Nil` 放行。
 - 未做（按约定）：调用点泛型实例化（`::T` 类型捕获 / `role Box[T]` 展开）
   ——成本高、语料零使用；索引读推断（`$a[0]` 返回值类型）留待需要时。
+- **已发版 zef（2026-12-15）**：`raku-pm check` 0 错误 → `dist` →
+  `publish --to <临时仓库>` 本地闭环 + `install Reku --version=1.3.0` 测试
+  门禁 11/11 通过 → `publish --remote` 成功（`{"success": true}`）；
+  `360.zef.pm` 索引可查 `Reku:ver<1.3.0>:auth<zef:skyter10086>`（15 provides）。
+  `raku-pm refresh Reku` 无需；`repos update zef` 后 `info Reku` 即见 1.3.0。
 
 ## 环境（Windows + MSYS bash）
 
