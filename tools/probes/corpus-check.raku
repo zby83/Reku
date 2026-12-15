@@ -35,7 +35,7 @@ for @roots -> $root {
         }
         my $p;
         try { $p = Reku::Parse::parse($text, :name($f.basename));
-              CATCH { default { Nil } } }
+            CATCH { default { Nil } } }
         unless $p.defined {
             # lib/ 下文件 parse 失败 = 已知局限（already-exported）形态；
             # t/01–06 已直接断言其行为，归 skip-self 不算真失败
@@ -55,7 +55,7 @@ for @roots -> $root {
                 my @r;
                 try { @r = Reku::Check::report($text,
                         :name($f.basename), :$level).List;
-                      CATCH { default { Nil } } }
+                    CATCH { default { Nil } } }
                 @r.defined ?? @r.List !! ();
             }
             if $lvl eq 'default' {
