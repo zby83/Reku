@@ -104,7 +104,7 @@ SRC
     my @w = @r.grep({ .contains('W-STRICT') });
     is @w.elems, 2, 'strict-all：our 全缺 + partial 部分缺 → 2 条';
     ok @w.grep({ .contains('noannot') }).elems == 1, '指认 noannot（全缺）';
-    my $p = @w.grep({ .contains('partial') })[0] // '';
+    my $p := @w.grep({ .contains('partial') })[0] // '';
     ok $p.contains('$x'), 'partial 指认缺参数 $x（逐项判定）';
     nok @w.grep({ .contains('lex') }).elems, '词法 my sub 不报（非公开）';
     nok @w.grep({ .contains('annotated') }).elems, '全标注不报';

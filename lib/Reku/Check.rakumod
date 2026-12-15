@@ -13,8 +13,11 @@ use Reku::Types;
 #   - 赋值点双形态 —— assign（Reku::Types::Infer 已产 reveal 流，这里接）
 #
 # v2 裁剪（宁漏勿误）：
-#   - no-method：v1 只报「本文件例程名不匹配的调用」（无跨文件）；
-#     方法存在性查（.^can）不做——无类型上下文时误报率不可控，等 Stubs
+#   - no-method：**已实现**（2026-12-15，检查点 6）——sub 调用名部分
+#     因编译器全覆盖 + use 链不可知（语料 4101 条误报）删除；方法存在性
+#     三道防线（类型推不出放行 / CORE .can 权威 / 非 CORE 须在已知域 =
+#     本文件 class ∪ stubs 模块，测试文件与 RakuAST 基类放行，父类链
+#     CORE 权威）；
 #   - multi-no-match：候选静态解析推 Phase 3（Stubs 提供跨文件签名后）
 #
 # 三档严格度：默认（岛内）/ --strict（岛内推断传播）/ --strict-all
@@ -22,6 +25,35 @@ use Reku::Types;
 # =============================================================================
 
 unit module Reku::Check;
+
+# --- no-method 助手：CORE 方法面探测（运行时查、静态消费） ------------------
+# sub 调用名检查已删（2026-12-15 语料实测 4101 条误报）：typo sub 由
+# Raku 编译器拦（Undeclared routine → parse 层），use 链模块的 sub
+# （Test::is 等）静态不可知——能通过 parse 的 sub 调用必是编译器认可的。
+# CORE 类型的方法面（权威）：Nil = 非 CORE 类型（交静态合集），
+# Bool = 该类型上 .can 的结论。类型对象获取走 EVAL（标识符白名单 +
+# 缓存——实测：CORE 顶层键没有嵌套类（IO::Path）、动态 ::() 不解析
+# setting 类、type object 的 .defined 恒 False 用 ^name 判定）。
+my %type-obj-cache;
+sub resolve-type-obj(Str:D $name --> Mu) {
+    return %type-obj-cache{$name} if %type-obj-cache{$name}:exists;
+    # 注意不能用 `$obj // Any`——type object 的 .defined 恒 False 会被 //
+    # 吞成 Any（Str 也会丢）。EVAL 失败时 $obj 保持初值 Any。
+    my $obj = Any;
+    if $name ~~ /^ \w+ ['::' \w+]* $/ {
+        try { $obj = EVAL $name; CATCH { default { Nil } } };
+    }
+    %type-obj-cache{$name} = $obj;
+    %type-obj-cache{$name}
+}
+
+sub core-can(Str:D $type-name, Str:D $method) {
+    my $t = resolve-type-obj($type-name);
+    return Nil unless $t.defined || $t.^name eq $type-name;
+    my $ok;
+    try { $ok = so $t.can($method); CATCH { default { Nil } } };
+    $ok.Bool
+}
 
 #| 一条诊断：错误码 + 定位（1 基行列）+ 消息。
 class Reku::Check::Diag {
@@ -55,6 +87,7 @@ class Reku::Check::Checker {
         self!check-assignments;
         self!check-returns;
         self!check-args;
+        self!check-methods;
         self!check-strict-all;
     }
 
@@ -246,6 +279,113 @@ class Reku::Check::Checker {
         }
         $n.visit-children(-> $c {
             self!walk-args($c, %seen, %local-cands, %stub-cands)
+              if $c.defined && $c ~~ RakuAST::Node
+        }) if $n.^find_method('visit-children');
+    }
+
+    # --- 检查点 6：no-method（方法存在性，DESIGN 五检查点收齐） -------------
+    # sub 调用名部分已删（见文件头：编译器拦 typo、use 链不可知、语料
+    # 4101 条误报）。方法存在性的宁漏勿误三道防线：
+    #   ① 接收者类型推不出 → 放行；
+    #   ② CORE 类型 → .can 权威（EVAL 类型对象，标识符白名单+缓存）；
+    #   ③ 非 CORE 类型必须在「已知域」（本文件 class ∪ stubs 模块）才查
+    #      静态方法面（本文件 .m ∪ stubs .m）——外部模块类型（DB::DuckDB
+    #      等，语料实测）不在已知域 → 放行；继承外部父类的残余误报由
+    #      语料零误报审计把关。
+    method !check-methods(--> Nil) {
+        my %known-meth;    # ".m"（本文件 + stubs 全合集）
+        my %known-class;   # 本文件 class 名（已知域）
+        my %known-module;  # stubs 模块名（已知域）
+        for @($!infer.symbols.subs) -> $s {
+            %known-meth{$s.name} = True if $s.name.starts-with('.');
+        }
+        # has 属性的生成 accessor（`.nullable` 等——不是 RakuAST::Method
+        # 节点，收不进 SubSym；Dtype 实测 .nullable 报漏）。VarDeclaration
+        # 的 name 形态是 "$.nullable"——substr(1) 即 ".nullable"。
+        for @($!infer.symbols.vars) -> $v {
+            next unless $v.scope eq 'has';
+            my $vn := $v.name;
+            %known-meth{$vn.substr(1)} = True
+              if $vn.starts-with('$.');
+        }
+        for @($!infer.symbols.classes) -> $c {
+            %known-class{$c} = True;
+        }
+        for @!stub-apis -> $api {
+            %known-module{$api.module} = True;
+            for $api.sig-list -> $s {
+                %known-meth{$s.name} = True if $s.name.starts-with('.');
+            }
+        }
+        my %seen;
+        self!walk-methods($!parsed.ast, %seen,
+                          %known-meth, %known-class, %known-module);
+    }
+
+    method !walk-methods(RakuAST::Node:D $n, %seen,
+                         %known-meth, %known-class, %known-module --> Nil) {
+        return if %seen{$n.WHICH}++;
+        # 测试文件（.t/.rakutest/xt）的 mock/stub/role 模式天然跨文件
+        #（`class Matcher does SomeRole {}` 空壳 + 方法由别处 role 混入，
+        # 语料实测 65 条误报）——已知域方法检查只对源码生效；CORE 权威
+        # 检查（.nosuchmethod typo）测试里仍保留。
+        my $is-test := $!name.ends-with('.t') || $!name.ends-with('.rakutest');
+        if $n ~~ RakuAST::ApplyPostfix {
+            my $p = $n.postfix;
+            if $p.^name eq 'RakuAST::Call::Method' {
+                my $mname;
+                try { $mname = $p.name.canonicalize; CATCH { default { Nil } } };
+                if $mname.defined {
+                    # 接收者 = operand 直接 infer（不沿链下钻——实测坑：
+                    # `$proc.stdout.tap` 下钻到 $proc 会张冠李戴，接收者
+                    # 其实是 .stdout 返回的 Supply；.new 链 infer 能推，
+                    # 其余方法链返回 Nil 自然放行 = 宁漏勿误）
+                    my $base := $n.operand;
+                    my $rt = $!infer.infer-expr-public($base);
+                    if $rt.defined && !$rt.is-unknown && $rt.name.defined {
+                        my $tname := $rt.name;
+                        if $tname.starts-with('RakuAST::') {
+                            # A：RakuAST 基类的 .can 查不到子类方法（基类
+                            # 未声明子类方法），层级上不可判 → 放行
+                        } else {
+                        my $auth := core-can($tname, $mname);
+                        my $in-static = %known-meth{".$mname"}:exists;
+                        if $auth.defined {
+                            # ② CORE 类型：.can 权威
+                            unless $auth {
+                                self!diag('E-METHOD', $n,
+                                  "类型 {$tname} 上无方法 .{$mname}（no-method）");
+                            }
+                        } else {
+                            #（:exists 不能跟 ||——adverb 吃中缀，分步判）
+                            my $in-domain = %known-class{$tname}:exists;
+                            $in-domain = True if %known-module{$tname}:exists;
+                            # ③ 已知域内类型：静态方法面没有 → 查父类链；
+                            #    外部模块类型（不在已知域）→ 放行
+                            if $in-domain && !$in-static && !$is-test {
+                                # 隐式父类 Mu 兜底（Raku 所有类 is Mu——
+                                # Mu.can('clone') 实测 True，无 is 的 class
+                                # 的继承方法面靠它）
+                                my $parent := $!infer.symbols.class-parent{$tname} // 'Mu';
+                                my $pass = False;
+                                # B：父类方法面——CORE 父类 .can 权威；
+                                # 非 CORE 父类（外部/跨文件）不可知 → 放行
+                                my $pa := core-can($parent, $mname);
+                                $pass = True unless $pa.defined && !$pa;
+                                unless $pass {
+                                    self!diag('E-METHOD', $n,
+                                      "对象方法 .{$mname} 不在已知方法面"
+                                      ~ "（本文件+依赖模块，类型 {$tname}）（no-method）");
+                                }
+                            }
+                        }
+                        } # end A: RakuAST 基类放行
+                    }
+                }
+            }
+        }
+        $n.visit-children(-> $c {
+            self!walk-methods($c, %seen, %known-meth, %known-class, %known-module)
               if $c.defined && $c ~~ RakuAST::Node
         }) if $n.^find_method('visit-children');
     }

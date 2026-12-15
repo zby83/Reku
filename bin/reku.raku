@@ -198,7 +198,8 @@ sub cmd-types(%o --> Int) {
             say $line unless %o<quiet>;
             $all-ok = False if $line.contains('E-ASSIGN')
                             || $line.contains('E-RET')
-                            || $line.contains('E-ARG');
+                            || $line.contains('E-ARG')
+                            || $line.contains('E-METHOD');
         }
     }
 
@@ -218,7 +219,7 @@ sub cmd-types(%o --> Int) {
 
     unless %o<quiet> {
         say "==> reku types：{$root}（{@files.elems} 文件，$count 条诊断）";
-        say $all-ok ?? "  ✓ 通过" !! "  ✗ 有阻断诊断（E-ASSIGN/E-RET/E-ARG）";
+        say $all-ok ?? "  ✓ 通过" !! "  ✗ 有阻断诊断（E-ASSIGN/E-RET/E-ARG/E-METHOD）";
     }
     $all-ok ?? 0 !! 1
 }

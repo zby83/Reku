@@ -280,7 +280,7 @@ my sub rule-missing-type(Src:D $src --> List) {
             # Positional[Positional]，连 Array/List/Range 调用方都拒；`Callable &c`
             # 连 Block 都拒（bare `&c` 反而收）。= 没有不破坏调用方的注解可加，
             # 报了也只能写假类型 → 只查标量 $（真缺约束的）。
-            my $tname = $target.name;
+            my $tname := $target.name;
             next unless $tname ~~ Str;      # 非 Str（RakuAST::Name）→ 无法判定，宁漏
             next if $tname.starts-with(any <@ % &>);
             @f.push: mk-finding('missing-type', $src, $p,
@@ -304,13 +304,13 @@ my sub init-aliases(RakuAST::Node:D $expr --> Bool) {
         # 【坑】.name 不一定是 Str：实测 RakuAST::Var::Package（$Duckula::x）
         # 返回 RakuAST::Name，直接 .starts-with 会炸整轮 lint（duckula t/44）。
         return True if $expr.^name eq 'RakuAST::Var::Package';   # 包变量也是标量读
-        my $nm = $expr.name;
+        my $nm := $expr.name;
         return True if $nm ~~ Str && $nm.starts-with('$');
         return False;
     }
     elsif $expr.^name eq 'RakuAST::ApplyPostfix' {
         # 保守：postfix 查不出类型也按别名处理（漏报安全）
-        my $post = try { $expr.postfix };
+        my $post := try { $expr.postfix };
         !$post.defined || $post.^name.starts-with('RakuAST::Postcircumfix')
     }
     elsif $expr.^name eq 'RakuAST::ApplyListInfix' { True }
@@ -354,7 +354,9 @@ my sub write-set(Src:D $src --> Hash) {
                 my $mname = try { $p.name.canonicalize };
                 my $pure = $mname.defined && $mname eq any(
                     <defined Bool so elems end chars codes Str Int Num
-                     Numeric Stringy WHAT HOW WHICH gist raku perl message>);
+                     Numeric Stringy WHAT HOW WHICH gist raku perl message
+                     starts-with ends-with contains index rindex substr
+                     contains-any starts-with-any>);
                 unless $pure {
                     my $base = $n.operand;
                     $base = $base.operand while $base.^name eq 'RakuAST::ApplyPostfix';
@@ -650,7 +652,7 @@ method lint(IO::Path $root, Bool :$quiet = False, Int :$jobs = 8,
             # 而下面的 else 分支本来就是给「子进程崩溃」出 parse-error 的。
             my $proc = try { await $j<promise> };
             my $rel = rel-path($j<f>, $dir);
-            my $out = $j<out>.join;
+            my $out := $j<out>.join;
             my $err = $j<err>.join;
             # 整段解析：to-json 默认输出多行美化 JSON，取「最后一行」会拿到 ']' 必挂
             my $got = $out.chars ?? (try { from-json($out) }) !! Nil;

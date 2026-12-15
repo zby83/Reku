@@ -53,7 +53,7 @@ class Reku::Fmt::Rule::InfixSpacing does Reku::Fmt::Rule {
         ) {
             gather for ($from, $op-from), ($op-from + $op.chars, $to) -> ($a, $b) {
                 next unless $a <= $b;
-                my $gap = $text.substr($a, $b - $a);
+                my $gap := $text.substr($a, $b - $a);
                 next unless $gap ~~ / ^ \h* $ /;
                 # Padding that lines the operator up with the one on the
                 # line above or below is kept.
@@ -90,7 +90,7 @@ class Reku::Fmt::Rule::InfixSpacing does Reku::Fmt::Rule {
                 my $default = $param.default;
                 my $target  = $param.target;
                 next unless $default && $default.origin && $target && $target.origin;
-                my $gap = $text.substr($target.origin.to, $default.origin.from - $target.origin.to);
+                my $gap := $text.substr($target.origin.to, $default.origin.from - $target.origin.to);
                 next unless $gap ~~ / ^ \h* '=' \h* $ /;
                 my $op-from := $target.origin.to + $gap.index('=');
                 take $_ for around($target.origin.to, $op-from, '=', $default.origin.from);
@@ -103,7 +103,7 @@ class Reku::Fmt::Rule::InfixSpacing does Reku::Fmt::Rule {
                 next unless $value && $value.origin;
                 my $key-end := $pair.origin.from + $pair.key.chars;
                 next unless $text.substr($pair.origin.from, $pair.key.chars) eq $pair.key;
-                my $gap = $text.substr($key-end, $value.origin.from - $key-end);
+                my $gap := $text.substr($key-end, $value.origin.from - $key-end);
                 next unless $gap ~~ / ^ \h* '=>' \h* $ /;
                 take $_ for around($key-end, $key-end + $gap.index('=>'), '=>', $value.origin.from);
             }
@@ -149,7 +149,7 @@ class Reku::Fmt::Rule::CommaSpacing does Reku::Fmt::Rule {
                 for @real.rotor(2 => -1) -> ($a, $b) {
                     my ($from, $to) = $a.origin.to, $b.origin.from;
                     next unless $from < $to && !%seen{$from}++;
-                    my $gap = $text.substr($from, $to - $from);
+                    my $gap := $text.substr($from, $to - $from);
                     if $gap ~~ / ^ \h* ',' \h* $ / {
                         take self.edit($from, $to, ', ', 'comma') if $gap ne ', ';
                     }
@@ -189,7 +189,7 @@ class Reku::Fmt::Rule::SignatureWrap does Reku::Fmt::Rule {
             next unless all(@params.rotor(2 => -1).map(-> ($a, $b) {
                 $text.substr($a.origin.to, $b.origin.from - $a.origin.to) ~~ / ^ \h* ',' \h* $ /
             }));
-            my $returns = $text.substr(@params.tail.origin.to, $to - @params.tail.origin.to).trim;
+            my $returns := $text.substr(@params.tail.origin.to, $to - @params.tail.origin.to).trim;
             next unless $returns eq '' || $returns.starts-with('-->');
 
             my $base = $text.substr($src.line-start($line)).match(/ ^ \h* /).Str;
@@ -307,7 +307,7 @@ class Reku::Fmt::Rule::AlignComments does Reku::Fmt::Rule {
             next if $target > $width;
             for @group -> %t {
                 my $spaces = $target - %t<column>;
-                my $gap = $text.substr(%t<code-end>, %t<comment>.from - %t<code-end>);
+                my $gap := $text.substr(%t<code-end>, %t<comment>.from - %t<code-end>);
                 take self.edit(%t<code-end>, %t<comment>.from, ' ' x $spaces,
                   "align with the comments on lines {@group.head<line> + 1}..{@group.tail<line> + 1}")
                   if $gap ne ' ' x $spaces;
@@ -325,7 +325,7 @@ class Reku::Fmt::Rule::SingleQuotes does Reku::Fmt::Rule {
 
     method edits(Reku::Fmt::Source:D $src, % --> Iterable:D) {
         gather for $src.nodes-of(RakuAST::QuotedString) -> $q {
-            my $literal = $src.text-of($q);
+            my $literal := $src.text-of($q);
             next unless $literal.starts-with('"') && $literal.ends-with('"') && $literal.chars >= 2;
             my @segments = $q.segments;
             next unless @segments == 1 && @segments[0] ~~ RakuAST::StrLiteral;

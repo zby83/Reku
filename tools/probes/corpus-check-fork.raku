@@ -3,7 +3,7 @@
 # 动机：同进程多文件 parse 会状态污染卡死（实测 Duckula 第一文件后挂）——
 # 这正是 Lint/fmt 都用「每文件一进程」的原因，审计脚本对齐同一架构。
 # 输出：汇总 + 诊断行（file :: diag）。
-use lib $?FILE.IO.parent(2).add('lib');
+use lib $?FILE.IO.parent(3).add('lib'), $?FILE.IO.parent(2).add('lib');
 use Reku::SourceFiles;
 
 my constant DRIVER = q:to/DRV/;
@@ -36,13 +36,15 @@ my Int $crash = 0;
 for @roots -> $root {
     for Reku::SourceFiles.discover($root.IO) -> $f {
         $files++;
-        my $rel = $f.relative($root).subst('\\', '/', :g);
+        my $rel := $f.relative($root).subst('\\', '/', :g);
         my $text = $f.f ?? (try { $f.slurp }) !! Nil;
         next unless $text.defined && $text.chars;
         # Reku 自库 lib/ 文件：fork 的 DRIVER 必然 use Reku::Check/Parse（同
         # 名包已被加载），parse 目标撞 already-exported（已知局限）——t 套件
-        # 已直接断言其行为，这里 skip 计数
-        if $rel.starts-with('lib/') {
+        # 已直接断言其行为，这里 skip 计数。只对「root 就是 Reku 仓库」生效
+        #（语料仓库的 lib/ 相对路径也以 lib/ 开头，不能误伤）。
+        if $rel.starts-with('lib/')
+            && $root.IO.absolute.Str eq $?FILE.IO.parent(3).absolute.Str {
             $skip-self++;
             next;
         }

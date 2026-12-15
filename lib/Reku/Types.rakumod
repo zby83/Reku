@@ -184,11 +184,15 @@ class Reku::Types::SubSym {
     has @.param-names;
 }
 
-#| 本文件符号表：变量 + 例程 + subset 表。
+#| 本文件符号表：变量 + 例程 + subset 表 + class 名（no-method 已知域）。
 class Reku::Types::Symbols {
     has Reku::Types::VarSym:D @.vars;
     has Reku::Types::SubSym:D @.subs;
     has Reku::Types::Subsets:D $.subsets = Reku::Types::Subsets.new;
+    #| 本文件声明的 class 名（Check no-method 的已知域判定用）。
+    has Str:D @.classes;
+    #| class → 父类名（`class Foo is Bar`；no-method 查继承方法面用）。
+    has Str %.class-parent;
 
     #| 按名字查变量。同名多声明（不同作用域/不同标注）→ 未知（Nil）：
     #| 作用域遮蔽时 tail 是错的（实测：finding-key 的 Str:D $file 顶掉了
@@ -245,7 +249,7 @@ class Reku::Types::Infer {
     method !on-node(RakuAST::Node:D $n --> Nil) {
         # subset 声明 → subset 表（基类在 .traits 的 Trait::Of——实测 .of 是 Nil）
         if $n ~~ RakuAST::Type::Subset {
-            my $name = try $n.name.canonicalize;
+            my $name := try $n.name.canonicalize;
             my $base;
             for ($n.traits // ()) -> $trait {
                 if $trait ~~ RakuAST::Trait::Of {
@@ -271,6 +275,36 @@ class Reku::Types::Infer {
             self!on-subdecl($n);
             return;
         }
+        # class 声明 → 已知域（no-method 的本文件类型面；不 return——
+        # class body 里的 method 仍要被 scan 到）
+        if $n ~~ RakuAST::Class {
+            # G2 坑：try{expr;CATCH} 丢值——赋值进块内
+            my $cname;
+            try { $cname = $n.name.canonicalize; CATCH { default { Nil } } };
+            $!symbols.classes.push($cname)
+              if $cname.defined && !$!symbols.classes.grep(* eq $cname).elems;
+            # 父类（`class Foo is Bar`——值在 Trait::Is 的子节点：
+            # is Exception → Type::Simple(Exception)，is export → Name
+            # 节点，天然区分）——no-method 查继承方法面用
+            if $cname.defined {
+                for ($n.traits // []) -> $tr {
+                    next unless $tr ~~ RakuAST::Trait::Is;
+                    my $child;
+                    $tr.visit-children(-> $c {
+                        $child //= $c if $c.defined && $c ~~ RakuAST::Node;
+                    });
+                    next unless $child.defined
+                                && $child ~~ RakuAST::Type::Simple;
+                    my $pname;
+                    try { $pname = $child.name.canonicalize;
+                          CATCH { default { Nil } } };
+                    if $pname.defined {
+                        $!symbols.class-parent{$cname} = $pname;
+                        last;
+                    }
+                }
+            }
+        }
         # 赋值语句（reveal 赋值点两侧类型）
         if $n ~~ RakuAST::ApplyInfix
             && ($n.infix // Nil) ~~ RakuAST::Assignment {
@@ -294,7 +328,7 @@ class Reku::Types::Infer {
 
     # --- 变量声明 ---------------------------------------------------------
     method !on-vardecl(RakuAST::VarDeclaration::Simple $d --> Nil) {
-        my $name = $d.name;                      # "$x" 全形态
+        my $name := $d.name;                      # "$x" 全形态
         my $line = self!line($d);
         my $t = self!type-node-to-T($d.type);
         # 无标注 + 有初始化 → 推断（字面量直推）
@@ -338,7 +372,7 @@ class Reku::Types::Infer {
 
     # --- 例程声明 ---------------------------------------------------------
     method !on-subdecl(RakuAST::Routine $s --> Nil) {
-        my $name = try $s.name.canonicalize;
+        my $name := try $s.name.canonicalize;
         return unless $name.defined;
         my $line = self!line($s);
         # 可见性（strict-all 只查公开 API）：our / is export / 非 my method。
@@ -460,6 +494,30 @@ class Reku::Types::Infer {
                 });
                 self!infer-expr($first)
             }
+            # 方法调用：.new 返回接收者类型（operand 必是类型引用——非类型
+            # 的 .new 编译器已拦，安全）；其余方法调用 v1 不追结果类型。
+            when RakuAST::ApplyPostfix {
+                my $p = $node.postfix;
+                my $mname;
+                if $p.^name eq 'RakuAST::Call::Method' {
+                    try { $mname = $p.name.canonicalize;
+                          CATCH { default { Nil } } };
+                }
+                if $mname.defined && $mname eq 'new' {
+                    my $base = $node.operand;
+                    # operand 实测是 Type::Simple（类型引用）；Term::Name 兼收
+                    if $base.defined
+                        && ($base ~~ RakuAST::Type::Simple
+                            || $base ~~ RakuAST::Term::Name) {
+                        my $bn;
+                        try { $bn = $base.name.canonicalize;
+                              CATCH { default { Nil } } };
+                        return Reku::Types::T.simple($bn) if $bn.defined;
+                    }
+                    return self!infer-expr($base);
+                }
+                Nil
+            }
             # 复合表达式（Infix 运算、方法调用、容器字面量……）→ 未知
             # （v1 裁剪：不追运算结果类型，宁漏勿误）
             default { Nil }
@@ -486,7 +544,7 @@ class Reku::Types::Infer {
                 Reku::Types::T.new(:name($base // 'Mu'), :refined($tn.where.defined.Bool))
             }
             when RakuAST::Type::Simple {
-                my $name = $tn.name.canonicalize;
+                my $name := $tn.name.canonicalize;
                 my $sub-base = self!subsets.base-of($name);
                 # 引用本文件 subset → 基类名 + 细化标志
                 $sub-base.defined

@@ -195,7 +195,21 @@ Phase 0–4 + v1.0.0 定型 + 门禁体系**已全部完成**（见上文各版�
   均已修；新增 t/07-cli-e2e（9 断言：--version + strict-all 阳性 +
   baseline 链——CLI 层首个真端到端，钉住假绿回归）。另加 `--version|-V`
   （读 META6 单一事实源）。
-- **N**：no-method 检查点（Stubs 方法签名已提取，差存在性查询）
+- **N**：no-method 检查点——**已完成**（检查点 6，DESIGN 五检查点收齐）。
+  sub 调用名部分**删除**（typo 由 Raku 编译器拦 → parse 层；use 链模块
+  的 sub 静态不可知——首版语料 4101 条误报实测）。方法存在性四道防线：
+  ① 接收者类型推不出 → 放行；② `RakuAST::` 基类 → 放行（.can 查不到
+  子类方法）；③ CORE/setting 类型 → EVAL 类型对象 + .can 权威（标识符
+  白名单 + 缓存；三坑：type object .defined=False、嵌套类不在 CORE
+  顶层键、`$obj // Any` 吞 type object）；④ 非 CORE 须在已知域（本文件
+  class ∪ stubs 模块）→ 静态方法面（本文件 .m ∪ has 属性 accessor ∪
+  stubs .m），父类链 = class-parent（Trait::Is **子节点** Type::Simple
+  收集——.name/.argument 接口全空）+ 隐式 Mu 兜底（Mu.can('clone')
+  实测 True）；测试文件（.t/.rakutest）已知域检查跳过（mock/role 空壳
+  跨文件，语料 65 条实测）。**语料终审：308 文件 / 305 checked / crash 0
+  / diags 1**（4218 → 1）——唯一残余 = `IO::Path.rmtree`（CORE 类型 +
+  外部 role 混入的固有盲区，tools/ 脚本，接受为已知残余）。infer 增强：
+  `.new` 返回接收者类型（operand 实测是 Type::Simple 非 Term::Name）。
 - **R**：发布到 zef 生态（raku-pm publish Reku，需 RAKUPM_AUTHOR_AUTH）
 - **P**：Phase 5 LSP（远期，建议等 RakuAST 6.e 落地再启动）
 

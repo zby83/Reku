@@ -28,7 +28,7 @@ for @roots -> $root {
         next unless $text.defined && $text.chars;
         # 自身模块豁免：本进程已 use 的 Reku::* 的源文件——同进程 parse 撞
         # 已知局限（already-exported）。t/02/03/04 已直接断言这些形态。
-        my $rel = $f.relative($root).subst('\\', '/', :g);
+        my $rel := $f.relative($root).subst('\\', '/', :g);
         if $rel.starts-with('lib/') && $text.contains('unit module Reku') {
             $skip-self++;
             next;
