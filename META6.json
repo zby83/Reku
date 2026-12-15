@@ -22,6 +22,7 @@
     "Reku::Check": "lib/Reku/Check.rakumod",
     "Reku::Check::Baseline": "lib/Reku/Check/Baseline.rakumod",
     "Reku::Stubs": "lib/Reku/Stubs.rakumod",
+    "Reku::TypesFork": "lib/Reku/TypesFork.rakumod",
     "Reku::Lint": "lib/Reku/Lint.rakumod",
     "Reku::Fmt": "lib/Reku/Fmt.rakumod",
     "Reku::Fmt::Source": "lib/Reku/Fmt/Source.rakumod",

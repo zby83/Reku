@@ -158,8 +158,11 @@ class Reku::Check::Checker {
         return unless $first.defined;
         my $rt = $!infer.infer-expr-public($first);
         return unless $rt.defined;
-        # 所属例程：找包含该 return 的 Sub（origin 区间覆盖）
-        my $ret-pos = $n.origin.from;
+        # 所属例程：找包含该 return 的 Sub（origin 区间覆盖）。
+        # origin 可能是 type object（Expr.rakumod 实测子进程崩）——Nil 安全
+        my $n-origin = $n.origin;
+        return unless $n-origin.defined && $n-origin.from.defined;
+        my $ret-pos = $n-origin.from;
         my $sub-name;
         for $!parsed.nodes -> $sn {
             next unless $sn ~~ RakuAST::Sub;

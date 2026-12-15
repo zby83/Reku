@@ -9,6 +9,7 @@
 use lib $?FILE.IO.parent.parent.add('lib');
 use JSON::Fast;
 use Reku::Lint;
+use Reku::TypesFork;
 use Reku::Fmt;
 use Reku::Types;
 use Reku::Check;
@@ -159,41 +160,42 @@ sub cmd-types(%o --> Int) {
     my @all-diags;   # write-baseline 用：全局收集（file, fingerprint）
     my Int $count = 0;
     my Bool $all-ok = True;
-    for @files -> $f {
-        # G2 坑（2026-12-15 实测复现）：`my $text = try { slurp; CATCH }`
-        # 末表达式 sink 丢值 → $text 恒 Nil → 全文件静默跳过（types CLI
-        # 假绿）。必须赋值进 try 块内。
-        my $text;
-        try { $text = slurp($f); CATCH { default { Nil } } };
-        next unless $text.defined && $text.chars;
-        my $name = $f.relative($root).subst('\\', '/', :g);
-        # G2 坑（同 slurp）：try{report;CATCH} 丢值 → @report 恒空。
-        my @report;
-        silently {
-            try { @report = Reku::Check::report($text, :$name, :$level).List;
-                CATCH { default { Nil } } };
-        };
-        # reveal（默认开）
-        if %o<reveal> && !%o<quiet> {
-            my @rl;
-            silently {
-                try { @rl = Reku::Types::reveal($text, :name($name)).List;
-                    CATCH { default { Nil } } };
-            };
-            .say for @rl;
+    # 【架构 v2：每文件一子进程（TypesFork，对齐 lint/fmt）】——进程内
+    # 循环对互 use 多文件仓库状态污染卡死（Duckula 实测 18min），fork
+    # 是唯一可靠路径。reveal 由子进程一起产（JSON 回传），父进程只做
+    # baseline 比对与输出。
+    my $scan := Reku::TypesFork::scan(@files.List, $root,
+        :level($level.Str), :jobs(%o<jobs>), :reveal(%o<reveal>.Bool));
+    for @($scan<results>) -> %r {
+        my $name = %r<file>;
+        if %r<skip> {
+            next;
         }
-        for @report -> $line {
-            my ($loc, $code, $msg) = $line.split(/\s+/, 3);
-            my $line-no = +$loc.split(',')[0].split(':')[*-1];
-            my $line-text = ($text.lines[$line-no - 1] // '').trim;
-            my $fp = "$code|$line-text";
-            my $known = %o<write-baseline> || %o<baseline>
-              ?? (%known{$name}.defined && (%known{$name}{"$code|$line-text"}:exists))
-              !! False;
-            if $known {
-                next;
+        if !%r<ok> {
+            say "types {$name}: %r<error>" unless %o<quiet>;
+            $all-ok = False;
+            next;
+        }
+        # reveal 输出（子进程已产；quiet 时不打）
+        if %o<reveal> && !%o<quiet> {
+            .say for @(%r<reveal>);
+        }
+        # 指纹需要原文行——父进程再读一次文件（子进程已确认可读）
+        my $text;
+        try { $text = $root.add($name).slurp; CATCH { default { Nil } } };
+        for @(%r<diags>) -> $line {
+            my $fp-line = '';
+            if $text.defined {
+                my ($loc, $code, $msg) = $line.split(/\s+/, 3);
+                my $line-no = +$loc.split(',')[0].split(':')[*-1];
+                my $line-text = ($text.lines[$line-no - 1] // '').trim;
+                $fp-line = "$code|$line-text";
+                my $known = %o<write-baseline> || %o<baseline>
+                  ?? (%known{$name}.defined && (%known{$name}{$fp-line}:exists))
+                  !! False;
+                next if $known;
             }
-            @all-diags.push: %( :file($name), :$fp );
+            @all-diags.push: %( :file($name), :fp($fp-line) );
             $count++;
             say $line unless %o<quiet>;
             $all-ok = False if $line.contains('E-ASSIGN')
@@ -218,7 +220,8 @@ sub cmd-types(%o --> Int) {
     }
 
     unless %o<quiet> {
-        say "==> reku types：{$root}（{@files.elems} 文件，$count 条诊断）";
+        say "==> reku types：{$root}（{$scan<parsed>} 解析 / {$scan<failed>} 失败 / "
+          ~ "{$scan<skipped>} 跳过，$count 条诊断）";
         say $all-ok ?? "  ✓ 通过" !! "  ✗ 有阻断诊断（E-ASSIGN/E-RET/E-ARG/E-METHOD）";
     }
     $all-ok ?? 0 !! 1
@@ -228,7 +231,7 @@ sub cmd-types(%o --> Int) {
 #| 排序后拆散（Pair 不成对）——必须 .sort({ .key }) 保留 Pair。
 sub baseline-json(%by-file --> Str:D) {
     my $parts = %by-file.sort({ .key }).map(-> $pair {
-        my $f = $pair.key; my @fps := $pair.value<fingerprints>;
+        my $f := $pair.key; my @fps := $pair.value<fingerprints>;
         my $fps-json = @fps.map(-> $fp {
             '"' ~ $fp.subst('\\', '\\\\', :g).subst('"', '\"', :g) ~ '"'
         }).join(',');

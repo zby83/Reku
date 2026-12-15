@@ -218,6 +218,14 @@ Phase 0–4 + v1.0.0 定型 + 门禁体系**已全部完成**（见上文各版�
   凭据：`~/.raku-pm/credentials.json`（login --api-key 导入，host
   42.zef.pm）；发布须 `export RAKUPM_AUTHOR_AUTH=zef:skyter10086`（与
   META6 auth 一致，否则 check 警告）。后续 bump 发布同链路。
+- **types CLI fork 架构 v2**（2026-12-15）：同进程循环对互 use 多文件
+  仓库状态污染卡死（Duckula 18min）——新 `Reku::TypesFork`（lint 同款
+  波次并行子进程架构，JSON 行协议：diags+reveal 一次回传；`--jobs` 并
+  发；`REKU_LEVEL` 传档位）。cmd-types 改为消费 fork 结果（baseline 指纹
+  比对留在父进程）。**Duckula 全仓 86s 跑通**（109/109 解析 0 失败），
+  并挖出 6 条此前从未被检出的真漏检（ExcelRead `returns Any`+return
+  Nil ×4、Plan 子类返回标注不匹配 ×2）+ 1 处 Check 崩溃（return 节点
+  origin 是 type object → Nil 安全防护）。reveal 随 fork 输出。
 - **P**：Phase 5 LSP（远期，建议等 RakuAST 6.e 落地再启动）
 
 单字母指令惯例（与 raku-pm 会话同）：用户会说 A/B/C/… 或「继续」。
