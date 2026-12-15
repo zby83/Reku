@@ -149,6 +149,22 @@
 - 新旗标 `--indent=` / `--width=`（fmt 透传）。
 - 验收：十套 190 断言全绿（t/09-policy 29 断言）。
 
+## v1.3.0 已完成（2026-12-15）——泛型 v1
+
+- 参数化类型解析（`RakuAST::Type::Parameterized`）：`Array[Int]` /
+  `Hash[Str, Int]` / `Box[Int]` → T 带 `params`；`Array[Str].new` 推断。
+- `accepts` 泛型实参：不变式（`Array[Int]` 不满足 `Array[Str]`）；
+  任一侧无实参 → 放行。
+- 容器元素检查（检查点 7）：`.push/.append/.unshift/.prepend` 实参、
+  `$a[0] = …` 元素写入 → 比元素类型（`container-elem` 归一 `my Int @a`
+  与 `Array[Int] $a` 两种写法）。
+- 对拍：三例运行时真炸（EVAL 断言）。验收：十一套 212 断言全绿
+  （t/10-generics 22 断言）。
+- 附带修复：`Nil` 作为哨兵（`return Nil unless …` 出 `--> Int`）此前被
+  E-RET 误报（raku-pm Fmt/Source.rakumod 2 条）→ accepts 对 `Nil` 放行。
+- 未做（按约定）：调用点泛型实例化（`::T` 类型捕获 / `role Box[T]` 展开）
+  ——成本高、语料零使用；索引读推断（`$a[0]` 返回值类型）留待需要时。
+
 ## 环境（Windows + MSYS bash）
 
 - Rakudo Star 2026.11：`C:/rakudo/bin/raku.exe`（不在 PATH，全路径）

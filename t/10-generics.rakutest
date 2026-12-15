@@ -1,0 +1,150 @@
+use Test;
+use lib 'lib';
+use Reku::Types;
+use Reku::Check;
+
+# v1.3.0 泛型 v1：参数化类型解析（Array[Int] / Hash[Str, Int] / Box[Int]）
+# + 泛型实参兼容（不变式）+ 容器元素检查（.push/.append/… 与 `$a[0] = …`）。
+# 对拍纪律：每个阳性用例都给出运行时真炸的证据（EVAL 实跑）。
+
+# ---- 类型节点解析（reveal 口径） ---------------------------------------------
+{
+    my @r := Reku::Types::reveal("my Array[Int] \$a;\n").List;
+    like @r[0], /'= Array[Int]'/, 'reveal：Array[Int] 带泛型实参';
+    my @r2 := Reku::Types::reveal("my Hash[Str, Int] \$h;\n").List;
+    like @r2[0], /'= Hash[Str, Int]'/, 'reveal：Hash[Str, Int] 两个实参';
+}
+
+# ---- 泛型实参兼容（accepts） -------------------------------------------------
+{
+    my $bad := q:to/SRC/;
+my Array[Int] $a;
+my Array[Str] $b = $a;
+SRC
+    my @r := Reku::Check::report($bad, :name<g1>).List;
+    is @r.elems, 1, 'Array[Int] → Array[Str] 报 1 条';
+    ok @r[0].contains('E-ASSIGN') && @r[0].contains('Array[Int]'),
+       'E-ASSIGN 且消息带 Array[Int]';
+
+    my $good := q:to/SRC/;
+my Array[Int] $a;
+my Array[Int] $b = $a;
+SRC
+    is Reku::Check::report($good, :name<g2>).List.elems, 0,
+       'Array[Int] → Array[Int] 不报';
+
+    my $unknown := q:to/SRC/;
+my Array $x;
+my Array[Int] $y = $x;
+SRC
+    is Reku::Check::report($unknown, :name<g3>).List.elems, 0,
+       '无泛型实参（元素未知）→ 放行（宁漏勿误）';
+
+    my $arg := q:to/SRC/;
+sub f(Array[Int] $x --> Nil) { }
+my $b = Array[Str].new;
+f($b);
+SRC
+    my @ra := Reku::Check::report($arg, :name<g4>).List;
+    is @ra.elems, 1, 'E-ARG：Array[Str] → Array[Int] 参数报 1 条';
+    ok @ra[0].contains('E-ARG'), '错误码 E-ARG';
+}
+
+# ---- 容器元素检查（.push/.append） + 对拍 ------------------------------------
+{
+    my $src := q:to/SRC/;
+my Int @a;
+@a.push("s");
+SRC
+    my @r := Reku::Check::report($src, :name<g5>).List;
+    is @r.elems, 1, 'Int @a 的 .push("s") 报 1 条';
+    ok @r[0].contains('E-ARG') && @r[0].contains('元素标注 Int'),
+       'E-ARG 且点名元素标注';
+
+    my $ok-src := q:to/SRC/;
+my Int @a;
+@a.push(1);
+SRC
+    is Reku::Check::report($ok-src, :name<g6>).List.elems, 0,
+       'Int @a 的 .push(1) 不报';
+
+    # 对拍：静态说错 ⟺ 运行时真错
+    my $blown = False;
+    try {
+        EVAL 'my Int @a; @a.push("s"); CATCH { default { $blown = True } }';
+    }
+    ok $blown, '对拍：my Int @a; @a.push("s") 运行时真炸';
+}
+
+{
+    my $src := q:to/SRC/;
+my Array[Int] $a = Array[Int].new;
+$a.append("s");
+SRC
+    my @r := Reku::Check::report($src, :name<g7>).List;
+    is @r.elems, 1, 'Array[Int] 的 .append("s") 报 1 条';
+    ok @r[0].contains('E-ARG'), 'E-ARG';
+
+    my $blown = False;
+    try {
+        EVAL 'my Array[Int] $a = Array[Int].new; $a.append("s"); CATCH { default { $blown = True } }';
+    }
+    ok $blown, '对拍：Array[Int] .append("s") 运行时真炸';
+}
+
+# ---- 元素写入（$a[0] = …）：比的是元素类型不是容器 --------------------------
+{
+    my $ok-src := q:to/SRC/;
+my Array[Int] $a = Array[Int].new;
+$a[0] = 1;
+SRC
+    is Reku::Check::report($ok-src, :name<g8>).List.elems, 0,
+       '$a[0] = 1（元素 Int 合法）不报';
+
+    my $bad := q:to/SRC/;
+my Array[Int] $a = Array[Int].new;
+$a[0] = "s";
+SRC
+    my @r := Reku::Check::report($bad, :name<g9>).List;
+    is @r.elems, 1, '$a[0] = "s" 报 1 条（比元素类型）';
+
+    my $blown = False;
+    try {
+        EVAL 'my Array[Int] $a = Array[Int].new; $a[0] = "s"; CATCH { default { $blown = True } }';
+    }
+    ok $blown, '对拍：$a[0] = "s" 运行时真炸';
+}
+
+# ---- 参数化 role 源文件不炸 -------------------------------------------------
+{
+    my $src := q:to/SRC/;
+role Box[::T] { has T $.v }
+class IntBox does Box[Int] { }
+SRC
+    is Reku::Check::report($src, :name<g10>).List.elems, 0,
+       'role Box[::T] + does Box[Int] 不崩零诊断';
+}
+
+# ---- Nil 哨兵：赋给/返回给任何标注都不炸（对拍） ------------------------------
+{
+    my $src := q:to/SRC/;
+sub f(Int:D $x --> Int) { return Nil unless $x; 42 }
+SRC
+    is Reku::Check::report($src, :name<g11>).List.elems, 0,
+       'return Nil unless …（--> Int 哨兵）不报';
+
+    my $blown = False;
+    try {
+        EVAL 'sub f(Int:D $x --> Int) { return Nil unless $x; 42 }; f(0);';
+        CATCH { default { $blown = True } }
+    }
+    ok !$blown, '对拍：return Nil 出 --> Int 子例程运行时不炸';
+
+    my $bad := q:to/SRC/;
+sub g(Int:D $x --> Int) { return "s" }
+SRC
+    my @r := Reku::Check::report($bad, :name<g12>).List;
+    is @r.elems, 1, 'return "s"（--> Int）仍报 1 条（Nil 特例没把检查关掉）';
+}
+
+done-testing;

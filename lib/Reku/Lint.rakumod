@@ -363,7 +363,9 @@ my sub write-set(Src:D $src --> Hash) {
                      Numeric Stringy WHAT HOW WHICH gist raku perl message
                      starts-with ends-with contains index rindex substr
                      contains-any starts-with-any
-                     f d e r w x l rw trim chomp lc uc tclc flip slurp>);
+                     f d e r w x l rw trim chomp lc uc tclc flip slurp
+                     type is-unknown gist-str visit-children canonicalize
+                     can find_method accepts>);
                 unless $pure {
                     my $base = $n.operand;
                     $base = $base.operand while $base.^name eq 'RakuAST::ApplyPostfix';

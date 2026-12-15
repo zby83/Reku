@@ -49,7 +49,7 @@ sub resolve-type-obj(Str:D $name --> Mu) {
 }
 
 sub core-can(Str:D $type-name, Str:D $method) {
-    my $t = resolve-type-obj($type-name);
+    my $t := resolve-type-obj($type-name);
     return Nil unless $t.defined || $t.^name eq $type-name;
     # 角色（role）的 .can 不权威：Callable 的实例可能是 Block/Routine，
     # 类型对象上 Callable.can('arity') = False 但实调成功（Duckula Arrow
@@ -94,6 +94,7 @@ class Reku::Check::Checker {
         self!check-returns;
         self!check-args;
         self!check-methods;
+        self!check-container-calls;
         self!check-strict-all;
     }
 
@@ -155,7 +156,7 @@ class Reku::Check::Checker {
     # return 节点 → 所属例程（向上找最近的 Sub 祖先——用 origin 行号对齐）
     method !check-return-in-context(RakuAST::Call::Name $n, %ret-of --> Nil) {
         # return 的值表达式 = ArgList 首子节点
-        my $args = $n.args;
+        my $args := $n.args;
         return unless $args.defined;
         my $first;
         $args.visit-children(-> $c {
@@ -182,7 +183,7 @@ class Reku::Check::Checker {
             }
         }
         return unless $sub-name.defined;
-        my $declared = %ret-of{"&$sub-name"} // %ret-of{$sub-name};
+        my $declared := %ret-of{"&$sub-name"} // %ret-of{$sub-name};
         return unless $declared.defined;
         my $ok = $rt.accepts($declared, $!infer.symbols.subsets);
         unless $ok {
@@ -240,14 +241,14 @@ class Reku::Check::Checker {
                 my $where = $local ?? "&$fname（本文件）" !! "&$short（依赖模块）";
                 # 逐个位置实参：Call::Name.args 是 ArgList
                 my @actual;
-                my $args = $n.args;
+                my $args := $n.args;
                 if $args.defined {
                     $args.visit-children(-> $c {
                         @actual.push($c) if $c ~~ RakuAST::Node
                     });
                 }
                 for @actual.kv -> $i, $arg {
-                    my $at = $!infer.infer-expr-public($arg);
+                    my $at := $!infer.infer-expr-public($arg);
                     next unless $at.defined;              # 推不出 → 放行
                     if @cands.elems > 1 {
                         # multi：任一候选的该位置标注被满足即通过（宁漏勿误：
@@ -395,6 +396,58 @@ class Reku::Check::Checker {
         }
         $n.visit-children(-> $c {
             self!walk-methods($c, %seen, %known-meth, %known-class, %known-module)
+              if $c.defined && $c ~~ RakuAST::Node
+        }) if $n.^find_method('visit-children');
+    }
+
+    # --- 检查点 7：container-elem（容器改写入参 vs 元素标注） --------------
+    # `my Int @a; @a.push("s")` / `my Array[Int] $a; $a.push("s")` → E-ARG。
+    # 只查直接变量接收者（复杂表达式推不出 → 放行，宁漏勿误）。
+    method !check-container-calls(--> Nil) {
+        my %seen;
+        self!walk-container($!parsed.ast, %seen);
+    }
+
+    method !walk-container(RakuAST::Node:D $n, %seen --> Nil) {
+        return if %seen{$n.WHICH}++;
+        if $n ~~ RakuAST::ApplyPostfix {
+            my $p = $n.postfix;
+            if $p.^name eq 'RakuAST::Call::Method' {
+                my $mname;
+                try { $mname = $p.name.canonicalize; CATCH { default { Nil } } };
+                if $mname.defined
+                   && $mname (elem) <push append unshift prepend> {
+                    my $recv = $n.operand;
+                    if $recv ~~ RakuAST::Var::Lexical {
+                        my $sym := $!infer.symbols.var($recv.name);
+                        if $sym.defined && $sym.type.defined {
+                            my $et := Reku::Types::container-elem(
+                              $sym.type, $recv.name);
+                            if $et.defined && !$et.is-unknown {
+                                my @args;
+                                my $al := try { $p.args };
+                                if $al.defined {
+                                    $al.visit-children(-> $c {
+                                        @args.push($c) if $c ~~ RakuAST::Node
+                                    });
+                                }
+                                for @args -> $arg {
+                                    my $at := $!infer.infer-expr-public($arg);
+                                    next unless $at.defined && !$at.is-unknown;
+                                    unless $at.accepts($et, $!infer.symbols.subsets) {
+                                        self!diag('E-ARG', $arg,
+                                          "实参 {$at.gist-str} 可能不满足 {$recv.name}"
+                                        ~ " 的元素标注 {$et.gist-str}（.{$mname}）");
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        $n.visit-children(-> $c {
+            self!walk-container($c, %seen)
               if $c.defined && $c ~~ RakuAST::Node
         }) if $n.^find_method('visit-children');
     }

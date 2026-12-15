@@ -112,6 +112,9 @@ class Reku::Types::T {
     has Str:D $.definite-flag = '';
     #| subset 细化谓词是否已知（v1 只记有没有，不结构求值——宁漏勿误）。
     has Bool:D $.refined = False;
+    #| 泛型实参（`Array[Int]` → `(Int,)`；`Hash[Str, Int]` → `(Str, Int)`）。
+    #| 空 = 非参数化（或参数未解析）——accepts 对空参数侧一律放行（宁漏勿误）。
+    has Reku::Types::T @.params;
 
     my $unknown;
 
@@ -130,7 +133,9 @@ class Reku::Types::T {
 
     #| 展示口径（reveal 输出 / 测试断言）。
     method gist-str(--> Str:D) {
-        $!name ~ ($!definite-flag ?? ":$!definite-flag" !! '')
+        $!name ~ (@!params.elems
+                    ?? '[' ~ @!params.map(*.gist-str).join(', ') ~ ']' !! '')
+          ~ ($!definite-flag ?? ":$!definite-flag" !! '')
           ~ ($!refined ?? '(refined)' !! '')
     }
 
@@ -147,6 +152,11 @@ class Reku::Types::T {
     method accepts(Reku::Types::T:D $target, Reku::Types::Subsets:D $subs
                    --> Bool:D) {
         return True if self.is-unknown || $target.is-unknown;
+        # Nil 是特殊值：赋给/返回给任何标注都不炸（2026-12-15 实测：
+        # `my Int $x = Nil` 得 Int 类型对象；`sub f(--> Int) { return Nil }`
+        # 调用不抛）——raku-pm Fmt/Source.rakumod 的 `return Nil unless …`
+        # 哨兵因此误报过，收这里。
+        return True if $!name eq 'Nil' && $!definite-flag eq '';
         my $vname = $subs.base-of($!name) // $!name;
         my $tname = $subs.base-of($target.name) // $target.name;
         # 原生类型与装箱对应体自动 box/unbox，互相赋值合法（2026-12-14 实测：
@@ -154,16 +164,29 @@ class Reku::Types::T {
         # 把 int/num/str 归一到 Int/Num/Str 再比，否则误报（违反宁漏勿误）
         $vname = %native-to-box{$vname} // $vname;
         $tname = %native-to-box{$tname} // $tname;
+        # 泛型实参（Array[Int] vs Array[Str]）：目标有参数 → 值侧也必须有参数
+        # 且逐位 accepts（不变式，宁严——Array 是可写容器，协变会放跑
+        # push 污染）；任一侧参数未知（空）→ 放行（宁漏勿误）。
+        my $params-ok = True;
+        if $target.params.elems && @!params.elems {
+            if @!params.elems != $target.params.elems {
+                $params-ok = False;
+            } else {
+                for @!params.kv -> $i, $vp {
+                    $params-ok = False unless $vp.accepts($target.params[$i], $subs);
+                }
+            }
+        }
         # 名义可比（含父类格方向 Int→Any 这类交给运行时确认的，v1 只做等名）：
-        return True if $vname eq $tname;
+        return $params-ok if $vname eq $tname;
         # 内置父类格（Int ~~ Numeric、Num ~~ Real、CompUnit ~~ Node…）：
         # 表只收确定的边，查不到就继续往下（放行方向，不误报）。
-        return True if $tname ∈ (%supertype-of{$vname} // ());
+        return $params-ok if $tname ∈ (%supertype-of{$vname} // ());
         # 本文件类继承链（class-parent 灌入 Subsets）：`class Filter is Plan`
         # 返回 Filter 满足 `--> Plan`（Plan.rakumod 实测误报）
-        return True if $subs.inherits($vname, $tname);
+        return $params-ok if $subs.inherits($vname, $tname);
         # 原生数值互转（int → uint32 等）：运行时自动 coerce（实测通过）
-        return True if (%native-to-box{$!name}:exists)
+        return $params-ok if (%native-to-box{$!name}:exists)
                    && (%native-to-box{$target.name}:exists);
         # 定义度硬冲突（唯一 v1 拦截的不兼容形态）
         return False if $target.definite-flag eq 'D'
@@ -171,6 +194,19 @@ class Reku::Types::T {
         # v1 不做名义父类格遍历（无运行时类型格查询，宁漏勿误）
         False
     }
+}
+
+#| 容器的元素类型：
+#|   - `my Int @a`（@var）：标注本身就是元素类型 → 原样返回；
+#|   - `my Array[Int] $a`（$var + 泛型实参）：实参 params[0]；
+#|   - `my Hash[Str, Int] $h`：值类型 params[1]（Hash 参数序 K,V）；
+#|   - 无泛型实参 → Nil（元素未知，调用方放行——宁漏勿误）。
+our sub container-elem(Reku::Types::T $t, Str:D $varname --> Reku::Types::T) {
+    return Nil unless $t.defined;
+    return $t if $varname.starts-with('@') || $varname.starts-with('%');
+    my @ps = @($t.params);
+    return Nil unless @ps.elems;
+    (@ps.elems > 1) ?? @ps[1] !! @ps[0];
 }
 
 
@@ -389,7 +425,7 @@ class Reku::Types::Infer {
             $init.visit-children(-> $c {
                 if !$first.defined && $c ~~ RakuAST::Node { $first = $c }
             });
-            my $rt = self!infer-expr($first);
+            my $rt := self!infer-expr($first);
             if $rt.defined && !$rt.is-unknown {
                 my $ok = $rt.accepts($t, self!subsets);
                 self!reveal($d, $name, 'assign', $t, :$ok, :$rt)
@@ -470,12 +506,12 @@ class Reku::Types::Infer {
         my $lhs-name = self!var-name($lhs);
         return unless $lhs-name.defined;
         my $sym = $!symbols.var($lhs-name);
-        my $lt = $sym.defined ?? $sym.type !! Nil;
+        my $lt := $sym.defined ?? $sym.type !! Nil;
         # default 档：类型必须来自显式标注（annotated）才当约束；
         # strict 档：初始化器推断的也当（岛内传播）
         return if $sym.defined && !$sym.annotated && !$!strict-infer;
         return if $sym.defined && !$sym.type.defined;          # 保险
-        my $rt = self!infer-expr($rhs);
+        my $rt := self!infer-expr($rhs);
         my $line = self!line($n);
         if $lt.defined && $rt.defined && !$lt.is-unknown {
             my $ok = $rt.accepts($lt, self!subsets);
@@ -488,13 +524,19 @@ class Reku::Types::Infer {
         my $lhs-name = self!var-name($n.operand);
         return unless $lhs-name.defined;
         my $sym = $!symbols.var($lhs-name);
-        my $lt = $sym.defined ?? $sym.type !! Nil;
+        my $lt := $sym.defined ?? $sym.type !! Nil;
         return if $sym.defined && !$sym.annotated && !$!strict-infer;
         return if $sym.defined && !$sym.type.defined;
-        my $rt = self!infer-expr($assignee);
-        if $lt.defined && $rt.defined && !$lt.is-unknown {
-            my $ok = $rt.accepts($lt, self!subsets);
-            self!reveal($n, $lhs-name, 'assign', $lt, :$ok, :$rt);
+        my $rt := self!infer-expr($assignee);
+        # 元素写入（`$a[0] = …` / `%h<k> = …`）：比的是元素类型——`Array[Int] $a`
+        # 的标注是容器，元素 = 实参 Int（`$a[0] = 1` 合法）；`my Int @a` 的
+        # 标注本身就是元素类型（container-elem 原样返回）。无泛型实参 → Nil
+        # 放行（元素未知，宁漏勿误）。
+        my $et := $lt.defined
+          ?? Reku::Types::container-elem($lt, $lhs-name) !! Nil;
+        if $et.defined && $rt.defined && !$et.is-unknown {
+            my $ok = $rt.accepts($et, self!subsets);
+            self!reveal($n, $lhs-name, 'assign', $et, :$ok, :$rt);
         }
     }
 
@@ -556,6 +598,11 @@ class Reku::Types::Infer {
                               CATCH { default { Nil } } };
                         return Reku::Types::T.simple($bn) if $bn.defined;
                     }
+                    # `Array[Str].new`：operand 是 Type::Parameterized → 带实参返回
+                    if $base.defined && $base ~~ RakuAST::Type::Parameterized {
+                        my $pt := self!type-node-to-T($base);
+                        return $pt if $pt.defined;
+                    }
                     return self!infer-expr($base);
                 }
                 Nil
@@ -584,6 +631,24 @@ class Reku::Types::Infer {
                     }
                 }
                 Reku::Types::T.new(:name($base // 'Mu'), :refined($tn.where.defined.Bool))
+            }
+            when RakuAST::Type::Parameterized {
+                # 泛型参数化类型：`Array[Int]` / `Hash[Str, Int]` / `Box[Int]`
+                # （RakuAST::Type::Parameterized：.base-type + .args）。
+                my $bname;
+                try { $bname = $tn."base-type"().name.canonicalize }
+                CATCH { default { Nil } };
+                return Nil unless $bname.defined && $bname.chars;
+                my @ps;
+                my $args := try { $tn.args };
+                if $args.defined {
+                    $args.visit-children(-> $c {
+                        if $c ~~ RakuAST::Node {
+                            @ps.push(self!type-node-to-T($c) // Reku::Types::T.unknown);
+                        }
+                    });
+                }
+                Reku::Types::T.new(:name($bname), :params(@ps.List));
             }
             when RakuAST::Type::Simple {
                 my $name := $tn.name.canonicalize;

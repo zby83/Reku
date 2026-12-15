@@ -3,7 +3,7 @@
 **Raku 语言的静态工具集**——解析、检查、格式化、渐进类型检查。
 渐进式路线：100% 保留原生语法，不碰语言核心，只补工具。
 
-**当前版本：1.2.0**（以 `META6.json` 为唯一事实来源）
+**当前版本：1.3.0**（以 `META6.json` 为唯一事实来源）
 
     raku-pm install Reku
 
@@ -67,3 +67,12 @@
   `lint.baseline`、`fmt.indent`、`fmt.width`
 - **增量缓存**：`reku types` 默认按「文件哈希 + 档位 + 版本」复用上次结果
   （`--no-cache` 绕过），缓存文件 `<项目根>/.reku-cache.json`
+
+## 泛型 v1（v1.3.0）
+
+- 参数化类型解析：`Array[Int]` / `Hash[Str, Int]` / `Box[Int]`
+  （`RakuAST::Type::Parameterized`）→ T 带泛型实参；`Array[Str].new` 推断
+- 泛型实参兼容（不变式）：`Array[Int]` 不满足 `Array[Str]`；任一侧无实参 →
+  放行（宁漏勿误）
+- 容器元素检查：`.push/.append/.unshift/.prepend` 实参与 `$a[0] = …` 写入
+  比元素类型（`my Int @a; @a.push("s")` → E-ARG）
