@@ -191,9 +191,11 @@ my sub export-candidates(
             if $text.defined {
                 $ast = try { compile-quietly($text) };
             }
-            # 候选模块若已被本文件 `use` 加载，这里重复解析会撞声明 —— try 吞掉
-            # 后 $ast 无定义 → 候选只剩模块名；被 use 的模块本来就该算「用了」，
-            # 失败方向正确（宁漏勿误）。
+            # 候选模块若已被本文件 `use` 加载，这里重复解析会撞声明 → try
+            # 吞掉后 $ast 无定义。**此时必须放弃判定**（返回空候选 → 调用方
+            # next 不报）——原逻辑「候选只剩模块名」会因正文无 FQN 而误报
+            # （Duckula 实测：use Duckula::SQL 后 sql-literal 调用 29 条
+            # 误报）。parse 失败无法证明「没用」，宁漏勿误。
             if $ast.defined {
                 for flat-nodes($ast) -> $n {
                     if $n.^name eq any(<RakuAST::Module RakuAST::Class
@@ -220,6 +222,9 @@ my sub export-candidates(
                         @cands.push: ($n.name // next) if $exported;
                     }
                 }
+            }
+            else {
+                @cands = ();    # 放弃判定（见上注释）
             }
         }
     }

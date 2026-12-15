@@ -17,8 +17,17 @@ unless $p.defined {
     say "PARSE-FAIL";
     exit 0;
 }
+# 档位经环境变量 REKU_LEVEL 传入（default/strict/strict-all）——同进程
+# types CLI 对互 use 多文件仓库会状态污染卡死（Duckula 实测 18min 不完），
+# fork 每文件一进程是唯一可靠路径。
+my $level = (%*ENV<REKU_LEVEL> // 'default') eq 'strict-all'
+    ?? Reku::Check::Level::strict-all
+    !! (%*ENV<REKU_LEVEL> // 'default') eq 'strict'
+        ?? Reku::Check::Level::strict
+        !! Reku::Check::Level::default;
 my @r;
-try { @r = Reku::Check::report($text, :name($file.basename)).List; CATCH { default { Nil } } }
+try { @r = Reku::Check::report($text, :name($file.basename), :$level).List;
+      CATCH { default { Nil } } }
 say "OK {+@r}";
 .say for @r;
 DRV
