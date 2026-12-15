@@ -170,14 +170,18 @@ class Reku::Types::VarSym {
     has Bool:D $.annotated = False;
 }
 
-#| 一个例程符号：名（"&f" 形态）、签名参数类型、返回标注。
+#| 一个例程符号：名（sub "&f" / method ".m" 形态）、签名参数类型、返回标注。
 class Reku::Types::SubSym {
-    has Str:D $.name is required;          # "&f"
+    has Str:D $.name is required;          # "&f" / ".m"
     has Int:D $.line is required;
     #| 位置参数类型表（按序，元素 Reku::Types::T，无标注 Nil）。
     has @.param-types;
     #| 返回类型标注（Nil = 未标）。
     has Reku::Types::T $.return-type;
+    #| 公开 API：our / is export / 非 my method（strict-all 只查公开）。
+    has Bool:D $.is-public = False;
+    #| 参数名按序（W-STRICT 消息指认用；无名参数 Nil）。
+    has @.param-names;
 }
 
 #| 本文件符号表：变量 + 例程 + subset 表。
@@ -261,8 +265,9 @@ class Reku::Types::Infer {
             self!on-vardecl($n);
             return;
         }
-        # 例程声明
-        if $n ~~ RakuAST::Sub {
+        # 例程声明（Sub + Method——两者是 Routine 的平行子类、mro 互不
+        # 包含，只查 Sub 会漏掉公开 API 的一半：方法）
+        if $n ~~ RakuAST::Sub | RakuAST::Method {
             self!on-subdecl($n);
             return;
         }
@@ -332,18 +337,29 @@ class Reku::Types::Infer {
     }
 
     # --- 例程声明 ---------------------------------------------------------
-    method !on-subdecl(RakuAST::Sub $s --> Nil) {
+    method !on-subdecl(RakuAST::Routine $s --> Nil) {
         my $name = try $s.name.canonicalize;
         return unless $name.defined;
         my $line = self!line($s);
+        # 可见性（strict-all 只查公开 API）：our / is export / 非 my method。
+        # 顶层裸 sub 在 Raku 里默认 my（词法）——不算公开。
+        #（:= 优先级高于 // 和 ||——绑定复合表达式必须括号包住）
+        my $scope := (try { $s.scope } // '');
+        my $exported := so ($s.traits // []).first(-> $t {
+            $t.^name eq 'RakuAST::Trait::Is'
+              && (try { $t.name.canonicalize }) eq 'export'
+        });
+        my $is-public := ($scope eq 'our' || $scope eq 'has' || $exported);
         my $sig = $s.signature;
         my @ptypes;
+        my @pnames;
         for ($sig.parameters // ()) -> $param {
             # 无标注参数的 type 是 Type::Setting("Any")——视为未标注
             my $t = $param.type ~~ RakuAST::Type::Setting
               ?? Nil !! self!type-node-to-T($param.type);
             @ptypes.push($t);
             my $pname = try $param.target.name;
+            @pnames.push($pname // Nil);
             # 参数有标注 → reveal（参数即类型岛入口）
             if $t.defined && !$t.is-unknown && $pname.defined {
                 self!reveal($param, $pname, 'param', $t);
@@ -360,9 +376,13 @@ class Reku::Types::Infer {
         if $ret.defined && !$ret.is-unknown {
             self!reveal($s, "&$name", 'return', $ret);
         }
+        # 名形态：sub "&f" / method ".m"（对齐 Stubs 惯例；E-RET/E-ARG 按
+        # "&f" 键查表 → method 入表零干扰）
+        my $key := (($s ~~ RakuAST::Method ?? '.' !! '&') ~ $name);
         $!symbols.subs.push: Reku::Types::SubSym.new(
-          :name("&$name"), :$line, :param-types(@ptypes.List),
-          :return-type($ret // Nil));
+          :name($key), :$line, :param-types(@ptypes.List),
+          :param-names(@pnames.List),
+          :return-type($ret // Nil), :$is-public);
     }
 
     # --- 赋值点 -----------------------------------------------------------

@@ -1,0 +1,51 @@
+use Test;
+
+# v1.0 后：CLI 真端到端（子进程）——此前 t/05 的「CLI 端到端」实为库层
+# 调用，bin/reku.raku 的子命令循环/选项/退出码零覆盖：G2 假绿（types
+# 恒 0 条静默跳过）与 baseline 结构 bug（{file=>[fp]} vs {file=>{...}}）
+# 均在 CLI 层溜过（2026-12-15 修复时发现）。本文件把三者钉住。
+
+my $root = $*PROGRAM.IO.parent.parent;  # t/07 → t → 仓库根（cwd 无关）
+my $raku := $*EXECUTABLE.absolute;
+my $cli  := $root.add('bin/reku.raku').absolute;
+
+sub run-cli(*@args --> Hash) {
+    my $p = run $raku, $cli.Str, |@args, :out, :err;
+    my $out := $p.out.slurp(:close);
+    my $err := $p.err.slurp(:close);
+    %( :exitcode($p.exitcode), :$out, :$err )
+}
+
+# ---- --version（单一事实源 META6.json） ------------------------------------
+{
+    my %r = run-cli('--version');
+    is %r<exitcode>, 0, '--version exit 0';
+    like %r<out>, /^ 'reku ' \d+ '.' \d+ '.' \d+ /, '--version 打印 reku X.Y.Z';
+}
+
+# ---- types --strict-all 阳性 + baseline 豁免链 ----------------------------
+{
+    my $dir = $root.add('t').add('tmp-e2e');
+    $dir.mkdir;
+    spurt $dir.add('api.rakumod'), 'our sub noannot($a) { 1 }' ~ "\n";
+    my $bl = $dir.add('.reku-baseline.json');
+    LEAVE {
+        .unlink for $dir.dir;
+        $dir.rmdir if $dir.d;
+    }
+
+    my %r1 = run-cli('types', $dir.Str, '--strict-all');
+    is %r1<exitcode>, 0, 'types --strict-all exit 0（W-STRICT 提示级不阻断）';
+    like %r1<out>, /'W-STRICT'/, 'strict-all 阳性：公开未标注例程报 W-STRICT';
+    like %r1<out>, /'1 条诊断'/, '诊断计数 = 1（G2 修复：不再恒 0 条假绿）';
+
+    my %r2 = run-cli('types', $dir.Str, '--strict-all', '--write-baseline');
+    ok $bl.f, 'write-baseline 生成 .reku-baseline.json';
+    like $bl.slurp, /'W-STRICT'/, '基线含 W-STRICT 指纹（结构 bug 修复）';
+
+    my %r3 = run-cli('types', $dir.Str, '--strict-all', '--baseline');
+    unlike %r3<out>, /'W-STRICT'/, 'baseline 豁免后不再报 W-STRICT';
+    like %r3<out>, /'0 条诊断'/, '豁免后 0 条诊断';
+}
+
+done-testing;

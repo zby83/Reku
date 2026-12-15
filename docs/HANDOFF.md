@@ -102,8 +102,13 @@
   **零诊断零误报**。⚠ 0.3–0.5 会话内的「333 文件零误报」是假绿
   （G2 sink 丢值吞诊断），本审计是可信口径；同进程多文件 parse 会
   状态污染卡死——子进程是唯一可靠架构。
-- **G2 坑精确边界**（全仓库 try+CATCH 已清理）：`my $x = try { expr;
-  CATCH {} }` → Nil 丢值；`try { $x = expr }` 与裸 `try expr` → 正常。
+- **G2 坑精确边界**（**「全仓库已清理」曾被证伪——2026-12-15 又挖出 7 处**）：
+  `my $x = try { expr;`<br>`CATCH {} }` → Nil 丢值（sink）；`try { $x = expr }`
+  与裸 `try expr`（无 CATCH）→ 正常。**危害最大的实例**：types CLI 的
+  slurp+report 双 G2 → 恒 0 条假绿（连带 baseline 结构 bug 被掩盖）；
+  Stubs 方法名提取 G2 → typecache 方法签名恒空（假阴性）。**扫描法**：
+  `= try { … ; … CATCH` 跨行正则（本轮用 python 扫出全部）。新写 try
+  一律赋值进块内。
 - 预提交钩子加**版本三处一致性**（META6 ↔ README 版本行 ↔ Changes 最新
   条目，不同步阻断）；README 版本行对齐 1.0.0。
 - fmt 幂等回归驱动 + t/06（staged ok 语义 + 幂等断言）。
@@ -180,7 +185,16 @@ Phase 0–4 + v1.0.0 定型 + 门禁体系**已全部完成**（见上文各版�
   拦，raku-pm 862→0 同款纪律，clone 即得豁免）。日常手动全扫请带
   `--baseline`；钩子 --quiet 无需传。小瑕疵：write-baseline 模式记档后
   仍打印「发现 N 个问题」两行并存，语义可精简（未修）。
-- **A**：strict-all 档收口（W-STRICT 完整语义 + baseline 存量豁免）
+- **A**：strict-all 档收口——**已完成**：完整语义 = 只查公开（our /
+  is export / 非 my method；顶层裸 sub 默认 my 不报）+ 逐项判定（任一
+  参数或返回缺标注即报、消息指认参数名）+ method 覆盖（Sub/Method 是
+  Routine 平行子类，此前只查 Sub 漏一半）+ line 对齐节点；baseline 豁免
+  端到端验证（报→记档→豁免）。**顺带挖出 types CLI 双 G2 假绿**（slurp
+  与 report 两处 try{expr;CATCH} 丢值 → 恒 0 条静默跳过）+ baseline 结构
+  bug（{file=>[fp]} vs {file=>{fingerprints}}，被 G2 假绿掩盖多年），
+  均已修；新增 t/07-cli-e2e（9 断言：--version + strict-all 阳性 +
+  baseline 链——CLI 层首个真端到端，钉住假绿回归）。另加 `--version|-V`
+  （读 META6 单一事实源）。
 - **N**：no-method 检查点（Stubs 方法签名已提取，差存在性查询）
 - **R**：发布到 zef 生态（raku-pm publish Reku，需 RAKUPM_AUTHOR_AUTH）
 - **P**：Phase 5 LSP（远期，建议等 RakuAST 6.e 落地再启动）

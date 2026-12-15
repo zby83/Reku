@@ -14,13 +14,17 @@ my Int $files = 0; my Int $warns = 0; my Int $reveals = 0; my Int $parse-err = 0
 for @roots -> $root {
     for Reku::SourceFiles.discover($root.IO) -> $f {
         $files++;
-        my $text = try { slurp($f); CATCH { default { '' } } };
+        # G2 坑：try{slurp;CATCH} 丢值 → 恒 Nil 假绿——赋值进块内。
+        my $text;
+        try { $text = slurp($f); CATCH { default { Nil } } };
         next unless $text.defined && $text.chars;
         my $inf;
         {
             my $*ERR = open($*SPEC.devnull, :w);
             temp $PROCESS::ERR;
-            $inf = try { Reku::Types::infer($text, :name($f.basename)); CATCH { default { Nil } } };
+            # G2 坑：try{infer;CATCH} 丢值 → $inf 恒 Nil（每文件跳过假绿）
+            try { $inf = Reku::Types::infer($text, :name($f.basename));
+                CATCH { default { Nil } } };
         }
         unless $inf.defined {
             $parse-err++;

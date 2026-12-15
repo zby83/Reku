@@ -14,7 +14,10 @@ my @failures;
 for @roots -> $root {
     for Reku::SourceFiles.discover($root.IO) -> $f {
         $files++;
-        my $text = try { slurp($f); CATCH { default { next } } };
+        # G2 坑：try{slurp;CATCH} 丢值 → $text 恒 Nil（全文件静默跳过
+        # 假绿）——赋值进块内。
+        my $text;
+        try { $text = slurp($f); CATCH { default { Nil } } };
         next unless $text.defined && $text.chars;
         my $fmt = Reku::Fmt.new;
         my $r1;

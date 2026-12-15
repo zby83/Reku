@@ -21,6 +21,7 @@ sub usage(--> Nil) {
 
     用法：
       reku <子命令> [目录] [选项]
+      reku --version | -V         打印版本（单一事实源 META6.json）
 
     子命令：
       check [目录]        轻量门禁：lint 硬错误 + fmt --check（不通过则退出码 1）
@@ -43,7 +44,7 @@ sub parse-args(@args --> Hash) {
     my %o = :subcmd(''), :dir('.'), :quiet(False), :jobs(8),
             :check(False), :staged(False), :baseline(False),
             :write-baseline(False), :write(False), :strict(False), :strict-all(False),
-            :reveal(True), :lenient(False);
+            :reveal(True), :lenient(False), :version(False);
     my @pos;
     for @args -> $a {
         given $a {
@@ -58,6 +59,7 @@ sub parse-args(@args --> Hash) {
             when '--strict-all'      { %o<strict-all> = True }
             when '--no-reveal'       { %o<reveal> = False }
             when '--lenient'         { %o<lenient> = True }
+            when '--version' | '-V'  { %o<version> = True }
             when '--help' | '-h'     { %o<help> = True }
             default {
                 if $a.starts-with('-') { say "未知选项：$a"; usage(); exit 2 }
@@ -158,19 +160,26 @@ sub cmd-types(%o --> Int) {
     my Int $count = 0;
     my Bool $all-ok = True;
     for @files -> $f {
-        my $text = try { slurp($f); CATCH { default { next } } };
+        # G2 坑（2026-12-15 实测复现）：`my $text = try { slurp; CATCH }`
+        # 末表达式 sink 丢值 → $text 恒 Nil → 全文件静默跳过（types CLI
+        # 假绿）。必须赋值进 try 块内。
+        my $text;
+        try { $text = slurp($f); CATCH { default { Nil } } };
         next unless $text.defined && $text.chars;
         my $name = $f.relative($root).subst('\\', '/', :g);
-        my @report = silently {
-            (try { Reku::Check::report($text, :$name, :$level);
-                    CATCH { default { Nil } } }) // ();
-        }
+        # G2 坑（同 slurp）：try{report;CATCH} 丢值 → @report 恒空。
+        my @report;
+        silently {
+            try { @report = Reku::Check::report($text, :$name, :$level).List;
+                CATCH { default { Nil } } };
+        };
         # reveal（默认开）
         if %o<reveal> && !%o<quiet> {
-            my @rl = silently {
-                (try { Reku::Types::reveal($text, :name($name));
-                        CATCH { default { Nil } } }) // ();
-            }
+            my @rl;
+            silently {
+                try { @rl = Reku::Types::reveal($text, :name($name)).List;
+                    CATCH { default { Nil } } };
+            };
             .say for @rl;
         }
         for @report -> $line {
@@ -196,8 +205,10 @@ sub cmd-types(%o --> Int) {
     if %o<write-baseline> {
         my %by-file;
         for @all-diags -> %d {
-            %by-file{%d<file>} //= [];
-            %by-file{%d<file>}.push: %d<fp>;
+            # 结构与 baseline-json / 加载方一致：{ file => { fingerprints => [...] } }
+            #（此前 G2 假绿让 @all-diags 恒空、写 {}，掩盖了结构不一致）
+            %by-file{%d<file>} //= { fingerprints => [] };
+            %by-file{%d<file>}<fingerprints>.push: %d<fp>;
         }
         my $json = baseline-json(%by-file);
         $bl-path.spurt($json, :enc('utf8'));
@@ -248,8 +259,25 @@ sub cmd-check(%o --> Int) {
 
 # ---- 主流程 ----------------------------------------------------------------
 
+# 版本：单一事实源 META6.json；开发态从脚本位置推仓库根，找不到 = unknown
+#（发行态布局随候选项 R 一并完善）。
+sub reku-version(--> Str) {
+    for $*PROGRAM.IO.parent.parent.add('META6.json'),
+         $*PROGRAM.IO.parent.add('META6.json') -> $p {
+        next unless $p.f;
+        my $data;
+        try { $data = from-json($p.slurp); CATCH { default { Nil } } };
+        return ~$data<version> if $data ~~ Hash && $data<version>.defined;
+    }
+    'unknown'
+}
+
 my %o = parse-args(@*ARGS);
 usage() and exit 0 if %o<help>:exists && %o<help>;
+if %o<version> {
+    say 'reku ', reku-version();
+    exit 0;
+}
 unless %o<subcmd>.chars {
     usage();
     exit 2;

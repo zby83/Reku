@@ -147,7 +147,10 @@ our sub extract(Str:D $text, Str:D :$module = '<anon>' --> Reku::Stubs::ModuleAP
             }
             when RakuAST::Method {
                 # 类方法（scope=has）→ 公开 API（v1 不区分类名前缀）
-                my $mname = try { $n.name.canonicalize; CATCH { default { Nil } } };
+                # G2 坑：try{expr;CATCH} 丢值 → $mname 恒 Nil（方法签名
+                # 提取恒空、typecache 假阴性）——赋值进块内。
+                my $mname;
+                try { $mname = $n.name.canonicalize; CATCH { default { Nil } } };
                 if $mname.defined {
                     my @ptypes = $n.signature.parameters.map(-> $param {
                         my $t = $param.type;

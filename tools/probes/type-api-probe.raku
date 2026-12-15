@@ -50,7 +50,9 @@ sub census(RakuAST::Node:D $root --> Nil) {
 }
 
 sub deparse-frag($node --> Str) {
-    my $t = try { $deparser.deparse($node); CATCH { default { Nil } } };
+    # G2 坑：try{expr;CATCH} 丢值 → $t 恒 Nil（deparse 恒走 fallback）
+    my $t;
+    try { $t = $deparser.deparse($node); CATCH { default { Nil } } };
     return $t.subst(/\s+/, ' ', :g).substr(0, 90) if $t.defined;
     $node.^name ~ '(deparse 失败)'
 }
@@ -298,7 +300,9 @@ sub section-failures(--> Nil) {
     say "    = 无此方法；ApplyInfix.op 实调 = 无此方法（赋值判断要走 .infix）。";
     # 实调佐证：CompUnit 上 .statements 到底什么表现
     my $ast = parse('sub q1(Int $v) { 2 }', :name<probe6>).ast;
-    my $v = try { $ast.statements(); CATCH { default { Nil } } };
+    # G2 坑：try{expr;CATCH} 丢值 → $v 恒 Nil（"无此方法"结论可能是假象）
+    my $v;
+    try { $v = $ast.statements(); CATCH { default { Nil } } };
     say "  CompUnit 实调 .statements: "
       ~ ($v.defined ?? "有值，elems={$v.elems}"
                   !! '无此方法/返回 Nil（取证走 visit-children）');

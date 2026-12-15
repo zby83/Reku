@@ -251,22 +251,31 @@ class Reku::Check::Checker {
     }
 
     # --- 检查点 5：strict-all（公开 API 未标注 → W-STRICT 提示） -----------
+    # 完整语义（收口）：只查公开（SubSym.is-public = our / is export /
+    # 非 my method）；逐项判定——任一参数或返回缺标注即报，消息指认具体
+    # 缺哪（参数名）；按 line 对齐节点（SubSym.line 与 !line-of 同源
+    # 0-based，multi 同名也定位准）。
     method !check-strict-all(--> Nil) {
         return unless $!level === Reku::Check::Level::strict-all;
         for @($!infer.symbols.subs) -> $s {
-            my $untyped = $s.param-types.grep({ $_.defined }).elems == 0
-                       && !$s.return-type.defined;
-            next unless $untyped;
-            # 找 Sub 节点拿行号（按名字对齐）
+            next unless $s.is-public;
+            my @missing;                       # 缺标注的参数（名或序号）
+            for $s.param-types.kv -> $i, $t {
+                next if $t.defined;
+                my $pn = $s.param-names[$i];
+                @missing.push($pn.defined ?? $pn !! "第{$i + 1}位");
+            }
+            my $no-ret := !$s.return-type.defined;
+            next unless @missing || $no-ret;
+            my @bits;
+            @bits.push: "参数 {@missing.join('、')} 未标注" if @missing;
+            @bits.push: '返回未标注' if $no-ret;
             for $!parsed.nodes -> $n {
-                next unless $n ~~ RakuAST::Sub;
-                my $nname;
-                try { $nname = $n.name.canonicalize; CATCH { default { Nil } } };
-                if $nname.defined && "&$nname" eq $s.name {
-                    self!diag('W-STRICT', $n,
-                      "公开例程 &$nname 无任何类型标注（strict-all）");
-                    last;
-                }
+                next unless $n ~~ RakuAST::Sub | RakuAST::Method;
+                next unless self!line-of($n) == $s.line;
+                self!diag('W-STRICT', $n,
+                  "公开例程 {$s.name} {@bits.join('；')}（strict-all）");
+                last;
             }
         }
     }
