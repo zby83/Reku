@@ -1,4 +1,5 @@
 use experimental :rakuast;
+use JSON::Fast;
 use Reku::Parse;
 use Reku::Types;
 

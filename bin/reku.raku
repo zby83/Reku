@@ -7,6 +7,7 @@
 # =============================================================================
 
 use lib $?FILE.IO.parent.parent.add('lib');
+use JSON::Fast;
 use Reku::Lint;
 use Reku::Fmt;
 use Reku::Types;
