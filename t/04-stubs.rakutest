@@ -120,8 +120,34 @@ SRC
     ok @w[0].contains('m1'), '指认 m1';
 }
 {
+    # 私有方法 / submethod / --> 返回标注（Duckula Series 实测三类误报）
+    my $src := q:to/SRC/;
+class C {
+    method !priv($x) { 1 }
+    submethod BUILD(:$v) { }
+    method arrowed(--> Int) { 2 }
+    method typed(Str:D $s --> Str) { $s }
+}
+SRC
+    my @r = Reku::Check::report($src, :level(Reku::Check::Level::strict-all)).List;
+    my @w = @r.grep({ .contains('W-STRICT') });
+    is @w.elems, 0, 'strict-all：!priv/BUILD/--> 标注齐全 → 零误报';
+}
+{
+    # --> 形态的返回标注也参与 E-RET 检查（此前恒失效）
+    #（顶层 `sub f() --> Int` 无参带 --> 是 Raku 解析限制——只有参数后
+    # --> 或 method 形态合法，Duckula 实际用法即参数后 -->）
+    my $src := q:to/SRC/;
+sub f($v --> Int) { return "s" }
+SRC
+    my @r = Reku::Check::report($src).List;
+    is (@r.grep({ .contains('E-RET') })).elems, 1, 'E-RET：参数后 --> Int + return "s" 报（箭头形态此前失效）';
+}
+{
     # is export 视为公开（顶层 sub scope=my 但显式导出）
-    my $src := "sub exp-a(\$x) is export \{ 1 \}\n";
+    my $src := q:to/SRC/;
+sub exp-a($x) is export { 1 }
+SRC
     my @r = Reku::Check::report($src, :level(Reku::Check::Level::strict-all)).List;
     is (@r.grep({ .contains('W-STRICT') })).elems, 1, 'is export 视为公开 → 报';
 }

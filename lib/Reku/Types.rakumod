@@ -383,7 +383,12 @@ class Reku::Types::Infer {
             $t.^name eq 'RakuAST::Trait::Is'
               && (try { $t.name.canonicalize }) eq 'export'
         });
-        my $is-public := ($scope eq 'our' || $scope eq 'has' || $exported);
+        #（scope eq 'has' 不够——method !priv 的 private=True 也 must 排除，
+        # Series 的 !source-frame 实测被当公开误报；BUILD/TWEAK 是 submethod
+        #（Submethod 是 Method 子类，实测 mro），构造器不是 API 契约）
+        my $is-public := ($scope eq 'our' || $scope eq 'has' || $exported)
+                         && !($s.?private // False)
+                         && $s !~~ RakuAST::Submethod;
         my $sig = $s.signature;
         my @ptypes;
         my @pnames;
@@ -399,12 +404,21 @@ class Reku::Types::Infer {
                 self!reveal($param, $pname, 'param', $t);
             }
         }
-        # returns 声明：编译期 sig.returns 是 Nil（实测），真身在
-        # sub.traits 的 RakuAST::Trait::Returns
+        # returns 声明：两种形态载体不同（2026-12-15 实测反转了 v0.3 的
+        # 记录）——`returns Int` → traits 的 RakuAST::Trait::Returns（t/03
+        # 阳性走这条）；`--> Int` → **signature.returns**（traits 为空，
+        # Duckula 主流风格，此前提取恒 Nil → strict-all 误报 + E-RET 对
+        # --> 形态一直失效）。两处都查。
         my $ret;
-        for ($s.traits // ()) -> $trait {
-            if $trait ~~ RakuAST::Trait::Returns {
-                $ret = self!type-node-to-T($trait.type);
+        my $sig-node = $s.signature;
+        if $sig-node.defined && $sig-node.returns.defined {
+            $ret = self!type-node-to-T($sig-node.returns);
+        }
+        unless $ret.defined {
+            for ($s.traits // ()) -> $trait {
+                if $trait ~~ RakuAST::Trait::Returns {
+                    $ret = self!type-node-to-T($trait.type);
+                }
             }
         }
         if $ret.defined && !$ret.is-unknown {
