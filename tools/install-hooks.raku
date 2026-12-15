@@ -1,11 +1,13 @@
 #!/usr/bin/env raku
 # =============================================================================
-# tools/install-hooks.raku — 安装 Reku 预提交钩子（lint --staged 门禁）。
+# tools/install-hooks.raku — 安装 Reku 预提交钩子（版本一致性 + lint --staged
+# + fmt --staged --check 门禁）。
 #
 # 一次性本地操作，不改被跟踪文件（.git/ 不入库）。在仓库根目录运行：
 #     raku tools/install-hooks.raku            # 安装 pre-commit 钩子
 #     raku tools/install-hooks.raku --remove   # 卸载
-# 钩子只查 git 暂存区源文件：parse-error 硬错误阻断（exit 1）。
+# 钩子三步：版本三处一致性 → lint --staged（parse-error 硬错误阻断）→
+# fmt --staged --check（暂存文件未格式化阻断）。
 # 临时跳过：git commit --no-verify；临时关闭：REKU_HOOK=0 git commit ...
 # =============================================================================
 
@@ -43,6 +45,7 @@ my $hook = q:to/HOOK/;
 # Reku 预提交门禁（本地状态，不入库；由 raku tools/install-hooks.raku 生成）。
 # 1) 版本一致性：META6.json ↔ README 版本行 ↔ Changes 最新条目（三处同步）。
 # 2) lint --staged：只查 git 暂存区源文件，parse-error 硬错误阻断。
+# 3) fmt --staged --check：暂存源文件必须是格式化状态。
 # 临时跳过：git commit --no-verify；临时关闭：REKU_HOOK=0 git commit ...
 if [ "$REKU_HOOK" = "0" ]; then exit 0; fi
 
@@ -56,7 +59,14 @@ if [ "$V_META" != "$V_README" ] || [ "$V_META" != "$V_CHANGES" ]; then
   exit 1
 fi
 
-exec "@@RAKU@@" "-I@@LIB@@" "@@CLI@@" lint --staged --quiet
+# --- lint --staged（parse-error 硬错误阻断）---
+"@@RAKU@@" "-I@@LIB@@" "@@CLI@@" lint --staged --quiet || exit 1
+
+# --- fmt --staged --check（暂存文件未格式化阻断；--lenient=已知 unit
+#     module 二次 parse 局限不阻断，语法硬错误由上面 lint 把关）---
+"@@RAKU@@" "-I@@LIB@@" "@@CLI@@" fmt --staged --check --quiet --lenient || exit 1
+
+exit 0
 HOOK
 
 $hook = $hook.subst('@@RAKU@@', $raku, :g).subst('@@LIB@@', $lib, :g).subst('@@CLI@@', $cli, :g);
@@ -70,4 +80,5 @@ $target.spurt($hook, :enc('utf8'));
 try $target.chmod(0o755);
 
 say "已安装钩子：.git/hooks/pre-commit";
-say "  → reku lint --staged --quiet（parse-error 阻断；临时跳过 git commit --no-verify）";
+say "  → 三步门禁：版本三处一致 → lint --staged（parse-error 阻断）→ fmt --staged --check --lenient";
+say "    临时跳过 git commit --no-verify；临时关闭 REKU_HOOK=0";

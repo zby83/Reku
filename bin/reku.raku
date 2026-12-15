@@ -24,7 +24,8 @@ sub usage(--> Nil) {
 
     子命令：
       check [目录]        轻量门禁：lint 硬错误 + fmt --check（不通过则退出码 1）
-      fmt   [目录]        格式化（--check 只验不改；--staged 只处理暂存区）
+      fmt   [目录]        格式化（--check 只验不改；--staged 只处理暂存区；
+                         --lenient 时无法 parse 的文件不阻断退出码）
       lint  [目录]        四规则静态检查（--staged / --baseline / --write-baseline）
       types [目录]        渐进类型检查（--no-reveal 关闭揭示；--strict /
                           --strict-all / --baseline / --write-baseline）
@@ -42,7 +43,7 @@ sub parse-args(@args --> Hash) {
     my %o = :subcmd(''), :dir('.'), :quiet(False), :jobs(8),
             :check(False), :staged(False), :baseline(False),
             :write-baseline(False), :write(False), :strict(False), :strict-all(False),
-            :reveal(True);
+            :reveal(True), :lenient(False);
     my @pos;
     for @args -> $a {
         given $a {
@@ -56,6 +57,7 @@ sub parse-args(@args --> Hash) {
             when '--strict'          { %o<strict> = True }
             when '--strict-all'      { %o<strict-all> = True }
             when '--no-reveal'       { %o<reveal> = False }
+            when '--lenient'         { %o<lenient> = True }
             when '--help' | '-h'     { %o<help> = True }
             default {
                 if $a.starts-with('-') { say "未知选项：$a"; usage(); exit 2 }
@@ -92,7 +94,9 @@ sub cmd-fmt(%o --> Int) {
         } else {
             say "  已是格式化状态（{$r<files>} 个文件）" unless %o<quiet>;
         }
-        return (@changed || !$r<ok>) ?? 1 !! 0;
+        # --lenient：无法 parse 的文件不阻断（已知 unit module 二次 parse
+        # 局限；真语法错误由 lint --staged 硬把关）——pre-commit 钩子用。
+        return (@changed || (!$r<ok> && !%o<lenient>)) ?? 1 !! 0;
     }
     if %o<write> {
         my $n = 0;
