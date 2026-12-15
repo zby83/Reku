@@ -1,7 +1,6 @@
 use Test;
 use lib 'lib';
 use Reku::Check;
-use Reku::Types;
 
 # v0.3.0：Reku::Check 检查器 —— 错误码体系 + 三检查点 + 对拍金标准。
 # 对拍纪律（DESIGN §4.6）：静态判定「这行会炸」的用例，阳性必须能写出

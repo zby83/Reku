@@ -347,9 +347,19 @@ my sub write-set(Src:D $src --> Hash) {
         elsif $n.^name eq 'RakuAST::ApplyPostfix' {
             my $p = $n.postfix;
             if $p.^name eq 'RakuAST::Call::Method' {
-                my $base = $n.operand;
-                $base = $base.operand while $base.^name eq 'RakuAST::ApplyPostfix';
-                %written{$base.name} = True if $base.^name eq 'RakuAST::Var::Lexical';
+                # 纯查询方法（官方保证无副作用的访问器）不算改写——否则
+                # `$ast.defined` 这类读会把 := 绑定误报成 bind-then-write
+                # （Source.rakumod:48 实测“运行时必现”假阳性）。保守小名单。
+                # 注意 Call::Method.name 是 RakuAST::Name 对象，须 canonicalize 成 Str。
+                my $mname = try { $p.name.canonicalize };
+                my $pure = $mname.defined && $mname eq any(
+                    <defined Bool so elems end chars codes Str Int Num
+                     Numeric Stringy WHAT HOW WHICH gist raku perl message>);
+                unless $pure {
+                    my $base = $n.operand;
+                    $base = $base.operand while $base.^name eq 'RakuAST::ApplyPostfix';
+                    %written{$base.name} = True if $base.^name eq 'RakuAST::Var::Lexical';
+                }
             }
             elsif $p.^name eq 'RakuAST::Postfix' {
                 my $op = try { $p.operator };

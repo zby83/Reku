@@ -504,7 +504,7 @@ class Reku::Types::Infer {
     method reveals(--> List) { @!reveals.List }
 
     #| 表达式推断（公开转发——Check 的 return-type / arg-type 检查点用）。
-    method infer-expr-public($node) { self!infer-expr($node) }
+    method infer-expr-public(RakuAST::Node:D $node) { self!infer-expr($node) }
 
     method reveal-lines(--> List) {
         my %has-param = @!reveals.grep({ .<kind> eq 'param' })

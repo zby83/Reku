@@ -108,12 +108,15 @@
   条目，不同步阻断）；README 版本行对齐 1.0.0。
 - fmt 幂等回归驱动 + t/06（staged ok 语义 + 幂等断言）。
 - 验收：六套 117 断言全绿。
-- **剩余已知局限**：① unit module + is export 文件同进程二次 parse 撞
+- **剩余已知局限**：unit module + is export 文件同进程二次 parse 撞
   already-exported（Reku 自库 3 文件 fmt 受限，raku-pm/Duckula 不受影响，
-  等 RakuAST 演进）；② from-json 全局弃用告警（6.e 才移除，暂容忍）。
+  等 RakuAST 演进；`fmt --lenient` 已让 pre-commit 钩子放行这类文件）。
+  from-json 全局弃用告警**已修**：改用 JSON::Fast（Stubs/bin 补
+  `use JSON::Fast`，META6 声明依赖），手写 Reku::JSON 已废弃删除。
 - **下一步 = Phase 5 LSP（远期）**：常驻 + 增量（诊断复用 lint/types 规则
   引擎、format-on-save 接 fmt、reveal 悬浮提示）；typecache 是增量地基。
-  候选增量：fmt --staged --check 接 pre-commit（install-hooks 模板扩展）。
+  （原候选「fmt --staged --check 接 pre-commit」已完成——钩子现为三步：
+  版本三处一致 → lint --staged → fmt --staged --check --lenient。）
 
 ## 环境（Windows + MSYS bash）
 
@@ -167,11 +170,14 @@ META6.json / README.md / Changes / .gitignore
 
 ## 下一步（新会话第一件事）
 
-按 `docs/ROADMAP.md` Phase 0：RakuAST 类型节点 API 探测。
-参考技能 `raku-toolchain`（Phase 0 惯例 + RakuAST API 面）。
-
-单字母指令惯例（与 raku-pm 会话同）：用户会说 A/B/C/… 或「继续」，
+Phase 0–4 + v1.0.0 定型 + 门禁体系**已全部完成**（见上文各版本段）。
 当前候选项：
-- **P0**：Phase 0 探测（推荐起点）
-- **M**：fmt/lint 先迁移（提前拿到两个成熟工具，types 后行）
-- **S**：先铺 `reku` CLI 骨架 + 门禁接线（早立门禁早受益）
+
+- **L**：lint prefer-bind 降噪（存量 157 条 hint——a) 不动；b) 全库批量
+  `:=` 转换 + 用 bind-then-write 回执审计；c) 调规则只报 --staged 新改动）
+- **A**：strict-all 档收口（W-STRICT 完整语义 + baseline 存量豁免）
+- **N**：no-method 检查点（Stubs 方法签名已提取，差存在性查询）
+- **R**：发布到 zef 生态（raku-pm publish Reku，需 RAKUPM_AUTHOR_AUTH）
+- **P**：Phase 5 LSP（远期，建议等 RakuAST 6.e 落地再启动）
+
+单字母指令惯例（与 raku-pm 会话同）：用户会说 A/B/C/… 或「继续」。

@@ -168,7 +168,7 @@ class Reku::Fmt::Rule::SignatureWrap does Reku::Fmt::Rule {
     method name(--> Str:D) { 'signature-wrap' }
     method description(--> Str:D) { 'wrap a routine signature that is too long, one parameter per line' }
 
-    method edits($src, %options --> Iterable:D) {
+    method edits(Reku::Fmt::Source:D $src, %options --> Iterable:D) {
         my $text  = $src.text;
         my $width = %options<width> // 80;
         my $step  = %options<indent> // 4;
@@ -209,7 +209,7 @@ class Reku::Fmt::Rule::Indent does Reku::Fmt::Rule {
     method name(--> Str:D) { 'indent' }
     method description(--> Str:D) { 'indent by nesting depth; continuation lines keep their offset; heredocs, strings and Pod are left alone' }
 
-    method edits($src, %options --> Iterable:D) {
+    method edits(Reku::Fmt::Source:D $src, %options --> Iterable:D) {
         my $text = $src.text;
         my $step = %options<indent> // 4;
 
@@ -283,7 +283,7 @@ class Reku::Fmt::Rule::AlignComments does Reku::Fmt::Rule {
     method name(--> Str:D) { 'align-comments' }
     method description(--> Str:D) { 'line up trailing comments on consecutive lines' }
 
-    method edits($src, %options --> Iterable:D) {
+    method edits(Reku::Fmt::Source:D $src, %options --> Iterable:D) {
         my $text  = $src.text;
         my $width = %options<width> // 80;
         my @trailing = $src.comments.grep(!*.own-line).map(-> $c {
@@ -323,7 +323,7 @@ class Reku::Fmt::Rule::SingleQuotes does Reku::Fmt::Rule {
     method description(--> Str:D) { q|use '...' for a "..." string with nothing to interpolate or escape| }
     method default(--> Bool:D) { False }
 
-    method edits($src, % --> Iterable:D) {
+    method edits(Reku::Fmt::Source:D $src, % --> Iterable:D) {
         gather for $src.nodes-of(RakuAST::QuotedString) -> $q {
             my $literal = $src.text-of($q);
             next unless $literal.starts-with('"') && $literal.ends-with('"') && $literal.chars >= 2;

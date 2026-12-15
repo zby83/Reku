@@ -1,6 +1,5 @@
 use Test;
 use lib 'lib';
-use Reku::Types;
 use Reku::Check;
 use Reku::Stubs;
 
