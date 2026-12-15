@@ -210,7 +210,14 @@ Phase 0–4 + v1.0.0 定型 + 门禁体系**已全部完成**（见上文各版�
   / diags 1**（4218 → 1）——唯一残余 = `IO::Path.rmtree`（CORE 类型 +
   外部 role 混入的固有盲区，tools/ 脚本，接受为已知残余）。infer 增强：
   `.new` 返回接收者类型（operand 实测是 Type::Simple 非 Term::Name）。
-- **R**：发布到 zef 生态（raku-pm publish Reku，需 RAKUPM_AUTHOR_AUTH）
+- **R**：发布到 zef 生态——**已完成（2026-12-15）**：`raku-pm check Reku`
+  预检 0 错误 → `dist` 打包 Reku-1.0.0.tar.gz → 本地仓库闭环（`publish
+  --to` + `repos add` + `install` 测试门禁全过）→ **`publish --remote`
+  真发成功**（服务端 {"success": true}），`info Reku` 生态索引已可查
+  `Reku:ver<1.0.0>:auth<zef:skyter10086>`（360.zef.pm，13 模块）。
+  凭据：`~/.raku-pm/credentials.json`（login --api-key 导入，host
+  42.zef.pm）；发布须 `export RAKUPM_AUTHOR_AUTH=zef:skyter10086`（与
+  META6 auth 一致，否则 check 警告）。后续 bump 发布同链路。
 - **P**：Phase 5 LSP（远期，建议等 RakuAST 6.e 落地再启动）
 
 单字母指令惯例（与 raku-pm 会话同）：用户会说 A/B/C/… 或「继续」。
