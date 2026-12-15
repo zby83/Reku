@@ -57,6 +57,10 @@ Symbols（词法/包作用域符号表）+ Types（类型格）+ Infer（表达�
 reveal 悬浮提示。typecache 是增量地基。官方接管 RakuNavigator 的
 评估届时进行。
 
+> 1.0.0 已定型（四阶段 + 门禁体系 + 全语料真实审计）。Phase 5 是唯一的
+> 大方向遗留，3+ 月量级，建议等 RakuAST 6.e 稳定后再启动（类型节点 API
+> 仍在演进，already-exported 局限也可能随编译单元重置 API 解除）。
+
 ## 版本锚点
 
 | 版本 | 内容 |

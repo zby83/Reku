@@ -92,6 +92,29 @@
   二次 parse 局限、Reku 自库 types 因驱动加载模块无法同进程解析——Reku
   自身由 t/ + lint 覆盖）。
 
+## v1.0.0 已完成（2026-12-14）——生产质量定型
+
+> 注：v0.5.1/0.6.0/0.6.1 由用户另一会话并行推进，与本会话的 v1.0.0 收口
+> 已合流（Changes/ROADMAP 锚点齐全）。续接前先 `git log` 看外部提交。
+
+- **fork 版真实语料审计**（`tools/probes/corpus-check-fork.raku`，每文件
+  一子进程）：Duckula 109（70 checked）+ raku-pm 199（149 checked）
+  **零诊断零误报**。⚠ 0.3–0.5 会话内的「333 文件零误报」是假绿
+  （G2 sink 丢值吞诊断），本审计是可信口径；同进程多文件 parse 会
+  状态污染卡死——子进程是唯一可靠架构。
+- **G2 坑精确边界**（全仓库 try+CATCH 已清理）：`my $x = try { expr;
+  CATCH {} }` → Nil 丢值；`try { $x = expr }` 与裸 `try expr` → 正常。
+- 预提交钩子加**版本三处一致性**（META6 ↔ README 版本行 ↔ Changes 最新
+  条目，不同步阻断）；README 版本行对齐 1.0.0。
+- fmt 幂等回归驱动 + t/06（staged ok 语义 + 幂等断言）。
+- 验收：六套 117 断言全绿。
+- **剩余已知局限**：① unit module + is export 文件同进程二次 parse 撞
+  already-exported（Reku 自库 3 文件 fmt 受限，raku-pm/Duckula 不受影响，
+  等 RakuAST 演进）；② from-json 全局弃用告警（6.e 才移除，暂容忍）。
+- **下一步 = Phase 5 LSP（远期）**：常驻 + 增量（诊断复用 lint/types 规则
+  引擎、format-on-save 接 fmt、reveal 悬浮提示）；typecache 是增量地基。
+  候选增量：fmt --staged --check 接 pre-commit（install-hooks 模板扩展）。
+
 ## 环境（Windows + MSYS bash）
 
 - Rakudo Star 2026.11：`C:/rakudo/bin/raku.exe`（不在 PATH，全路径）
