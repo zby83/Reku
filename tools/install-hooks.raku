@@ -41,13 +41,25 @@ my $cli  = posix($root.add('bin/reku.raku').Str);
 my $hook = q:to/HOOK/;
 #!/bin/sh
 # Reku 预提交门禁（本地状态，不入库；由 raku tools/install-hooks.raku 生成）。
-# 只查 git 暂存区源文件：parse-error 硬错误阻断（--staged 口径）。
+# 1) 版本一致性：META6.json ↔ README 版本行 ↔ Changes 最新条目（三处同步）。
+# 2) lint --staged：只查 git 暂存区源文件，parse-error 硬错误阻断。
 # 临时跳过：git commit --no-verify；临时关闭：REKU_HOOK=0 git commit ...
 if [ "$REKU_HOOK" = "0" ]; then exit 0; fi
+
+# --- 版本三处同步（秒级）---
+V_META=$("@@RAKU@@" -e 'use JSON::Fast; say from-json("META6.json".IO.slurp)<version>')
+V_README=$(grep -o '当前版本：[0-9][0-9.]*' README.md | head -1 | sed 's/当前版本：//')
+V_CHANGES=$(grep -m1 '^## ' Changes | sed 's/^## //; s/ - .*//')
+if [ "$V_META" != "$V_README" ] || [ "$V_META" != "$V_CHANGES" ]; then
+  echo "pre-commit: 版本三处不同步——META6=$V_META README=$V_README Changes=$V_CHANGES" >&2
+  echo "  修齐后重试，或 git commit --no-verify 跳过本次。" >&2
+  exit 1
+fi
+
 exec "@@RAKU@@" "-I@@LIB@@" "@@CLI@@" lint --staged --quiet
 HOOK
 
-$hook = $hook.subst('@@RAKU@@', $raku).subst('@@LIB@@', $lib).subst('@@CLI@@', $cli);
+$hook = $hook.subst('@@RAKU@@', $raku, :g).subst('@@LIB@@', $lib, :g).subst('@@CLI@@', $cli, :g);
 
 if $target.e {
     my IO::Path $bak = $hooks.add('pre-commit.bak');

@@ -3,7 +3,7 @@
 **Raku 语言的静态工具集**——解析、检查、格式化、渐进类型检查。
 渐进式路线：100% 保留原生语法，不碰语言核心，只补工具。
 
-**当前版本：0.6.1**（以 `META6.json` 为唯一事实来源）
+**当前版本：1.0.0**（以 `META6.json` 为唯一事实来源）
 
     raku-pm install Reku
 
@@ -21,6 +21,8 @@
 | `Reku::Fmt` | 格式化（七规则 + 保真双检；--check/--write/staged） | ✅ v0.5.0 |
 | `reku` CLI | `check/fmt/lint/types` 总入口（bin/reku.raku） | ✅ v0.5.0 |
 | `tools/corpus-regress.raku` | 全语料零误报回归（raku-pm + Duckula，types 双档 + 可选 lint，`--json` 报告） | ✅ v0.6.0 |
+| `tools/corpus-check-fork.raku` | fork 版真实语料审计（每文件一子进程，G2 假绿修复后的口径） | ✅ v1.0.0 |
+| `tools/corpus-fmt-idempotent.raku` | fmt 幂等性回归（第二遍 changed=False） | ✅ v1.0.0 |
 | `tools/install-hooks.raku` | 预提交钩子安装（`reku lint --staged`；`--remove` 卸载） | ✅ v0.6.0 |
 
 ## 路线图（对齐 mypy 的 Raku 版）
