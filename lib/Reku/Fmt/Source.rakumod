@@ -52,8 +52,14 @@ class Reku::Fmt::Source {
         # 解析会撞 "A symbol '&x' has already been exported"：目标 use 链
         # 真实加载（raku -c 语义）+ 目标自身导出已登记进进程导出表，包
         # stash 摘除够不着它。fix：把错误里的冲突符号名 forget 后重试一次。
-        unless $ast.defined && $error.defined
-            && $error.message.contains('already been exported') {
+        # 【第 7 修】同族另一形态（fire-fly Linux 实测）：
+        # "Merging GLOBAL symbols failed: duplicate definition of symbol
+        # Broker"——use 链已加载同名包，二次 parse 时 GLOBAL 合并冲突；
+        # 包名同样走 forget+retry。两种形态统一识别。
+        my $is-dup := $error.defined
+            && ($error.message.contains('already been exported')
+                || $error.message.contains('duplicate definition of symbol'));
+        unless $ast.defined && $is-dup {
             forget-packages($ast) with $ast;
             die "Could not parse $name:\n" ~ $error.message.indent(4)
               unless $ast;
@@ -67,6 +73,11 @@ class Reku::Fmt::Source {
                 .grep({ .contains('already been exported') })
                 .map({ my $m = .match(/'&' ( \w+ )/); $m ?? "&" ~ $m[0] !! Nil })
                 .grep(*.defined);
+            # duplicate definition of symbol X：X 是包名（无 & 前缀）
+            for $error.message.lines.grep({ .contains('duplicate definition of symbol') }) -> $dl {
+                my $m := $dl.match(/'symbol' \s+ ( [\w+]+ )/);
+                @names.push: ~$0 if $m.defined;
+            }
             # 包名：从原文推断 unit module 声明（包分支里会清 EXPORT::ALL::&sym）
             if $text ~~ / 'unit' \s+ 'module' \s+ ( \w+ [\:\: \w+]* ) / {
                 @names.push: ~$0;
