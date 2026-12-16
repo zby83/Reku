@@ -104,7 +104,7 @@ sub MAIN(Str :$corpus = 'raku-pm,duckula',
     my Bool $ok = True;
 
     for @names -> $name {
-        my $dir = %all{$name} // die "未知语料：$name（可选 reku/raku-pm/duckula）";
+        my $dir := %all{$name} // die "未知语料：$name（可选 reku/raku-pm/duckula）";
         die "语料目录不存在：$dir" unless $dir.e && $dir.d;
         my @files = Reku::SourceFiles.discover($dir);
         my %c = :files(@files.elems), :crashes([]);

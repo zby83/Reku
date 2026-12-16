@@ -78,7 +78,7 @@ DRIVER
 sub reku-version(--> Str:D) {
     state $v;
     $v //= do {
-        my $meta = $SOURCE-DIR.parent.add('META6.json');
+        my $meta := $SOURCE-DIR.parent.add('META6.json');
         my $d := $meta.f ?? (try { from-json($meta.slurp) }) !! Nil;
         ($d ~~ Hash && $d<version>.defined) ?? $d<version>.Str !! 'unknown'
     };

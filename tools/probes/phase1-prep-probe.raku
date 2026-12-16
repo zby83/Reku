@@ -135,7 +135,7 @@ say "\n═══ 6. Type::Subset resolution ═══";
             my $r = try $t.resolution;
             say "  .resolution = " ~ ($r.defined ?? $r.^name !! 'Nil');
             if $r.defined && $r ~~ RakuAST::Type::Subset {
-                my $of = try $r.of;
+                my $of := try $r.of;
                 my $ot = try $of.type;
                 say "  subset.of.type = " ~ ($ot // Nil).^name
                   ~ " name=" ~ (try $ot.name // 'Nil');

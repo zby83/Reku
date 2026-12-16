@@ -28,7 +28,7 @@ sub run-cli(*@args --> Hash) {
     my $dir = $root.add('t').add('tmp-e2e');
     $dir.mkdir;
     spurt $dir.add('api.rakumod'), 'our sub noannot($a) { 1 }' ~ "\n";
-    my $bl = $dir.add('.reku-baseline.json');
+    my $bl := $dir.add('.reku-baseline.json');
     LEAVE {
         .unlink for $dir.dir;
         $dir.rmdir if $dir.d;

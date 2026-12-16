@@ -233,7 +233,7 @@ method fmt(FmtTarget $path, Bool :$quiet = False, Int :$jobs = 8,
         @files = $path.map(*.absolute.IO).list;
     }
     else {
-        my $root = $path.absolute.IO;
+        my $root := $path.absolute.IO;
         die "路径不存在：{$root}" unless $root.e;
         @files = $root.d ?? Reku::SourceFiles.discover($root) !! ($root,);
         # --staged：只处理 git 暂存区里的源文件（预提交钩子用）。
