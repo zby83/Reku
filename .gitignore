@@ -6,3 +6,6 @@ tools/corpus-regress/latest.json
 
 # types 增量缓存（每次运行生成，见 Reku::TypesFork CACHE-FILE）
 .reku-cache.json
+
+# raku-pm 本地 lock（`raku-pm install .` 生成）
+raku-pm.lock
