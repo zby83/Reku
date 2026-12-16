@@ -15,6 +15,7 @@ use Reku::Types;
 use Reku::Check;
 use Reku::Suppress;
 use Reku::SourceFiles;
+use Reku::Reach;
 
 #| usage 文本。
 sub usage(--> Nil) {
@@ -33,6 +34,8 @@ sub usage(--> Nil) {
       types [目录]        渐进类型检查（--no-reveal 关闭揭示；--strict /
                           --strict-all / --baseline / --write-baseline；
                           --no-cache 绕过增量缓存，全量重算）
+      reach <入口文件> [目录]  静态可达集清单（入口 → use/require 闭包；
+                          --mode=eval / --json / --out=FILE；Precache M6 用）
 
     常用选项：
       --quiet             静默（只看退出码）
@@ -57,7 +60,8 @@ sub parse-args(@args --> Hash) {
             :check(False), :staged(False), :baseline(False),
             :write-baseline(False), :write(False), :strict(False), :strict-all(False),
             :reveal(True), :lenient(False), :version(False), :no-cache(False),
-            :severity('info'), :indent(4), :width(80);
+            :severity('info'), :indent(4), :width(80),
+            :json(False), :mode('eval'), :out(''), :entry('');
     my %explicit;    # 显式给过的旗标（配置文件只填没给过的）
     my @pos;
     for @args -> $a {
@@ -82,6 +86,10 @@ sub parse-args(@args --> Hash) {
             }
             when /^ '--indent=' (\d+) $/ { %o<indent> = +$0; %explicit<indent> = True }
             when /^ '--width=' (\d+) $/  { %o<width> = +$0; %explicit<width> = True }
+            when '--json'            { %o<json> = True; %explicit<json> = True }
+            when /^ '--mode=' (.+) $/ { %o<mode> = ~$0; %explicit<mode> = True }
+            when /^ '--out=' (.+) $/  { %o<out> = ~$0; %explicit<out> = True }
+            when /^ '--root=' (.+) $/ { %o<dir> = ~$0; %explicit<root> = True }
             when '--version' | '-V'  { %o<version> = True }
             when '--help' | '-h'     { %o<help> = True }
             default {
@@ -91,7 +99,14 @@ sub parse-args(@args --> Hash) {
         }
     }
     %o<subcmd> = shift @pos if @pos.elems;   # 先取子命令，剩下的才是目录
-    %o<dir> = @pos[0] if @pos.elems;
+    # reach 的位置参数是「入口文件 [目录]」；其它子命令是「[目录]」。
+    if %o<subcmd> eq 'reach' {
+        %o<entry> = @pos.shift if @pos.elems;
+        %o<dir> = @pos[0] if @pos.elems;
+    }
+    else {
+        %o<dir> = @pos[0] if @pos.elems;
+    }
     %o<explicit> = %explicit;
     %o
 }
@@ -330,6 +345,36 @@ sub cmd-check(%o --> Int) {
     $ok ?? 0 !! 1
 }
 
+#| reach 子命令：静态可达集清单（Precache M6 消费的 JSON）。
+sub cmd-reach(%o --> Int) {
+    my $root = %o<dir>.IO.absolute.IO;
+    die "目录不存在：$root" unless $root.e && $root.d;
+    unless %o<entry>.chars {
+        say 'reach 需要入口文件：reku reach <入口> [目录] [--mode=eval] [--json] [--out=FILE]';
+        return 2;
+    }
+    my %r = Reku::Reach::reach($root, :entry(%o<entry>), :mode(%o<mode>),
+                               :jobs(%o<jobs>));
+    my $json := to-json(%r, :sorted-keys);
+    %o<out>.IO.spurt($json ~ "\n", :enc('utf8')) if %o<out>.chars;
+    if %o<json> {
+        say $json;
+    }
+    elsif !%o<quiet> {
+        my $reach-n := @(%r<reachable_modules>).elems;
+        my $unreach-n := @(%r<unreachable_modules>).elems;
+        my $unres-n := @(%r<unresolved>).elems;
+        say "==> reku reach：{%r<entrypoint>}（mode={%r<mode>}）";
+        say "  可达 {$reach-n} / 不可达 {$unreach-n} 模块，置信度 {%r<confidence>}"
+          ~ ($unres-n ?? "（{$unres-n} 条动态 require 未解析）" !! '');
+        for @(%r<compile_time_effects>) -> %e {
+            say "  compile_time_effects: {%e<module>} {%e<kind>}@" ~ %e<line>;
+        }
+        say "  content_digest: {%r<content_digest>}";
+    }
+    return 0;
+}
+
 # ---- 主流程 ----------------------------------------------------------------
 
 # 版本：单一事实源 META6.json；开发态从脚本位置推仓库根，找不到 = unknown
@@ -361,6 +406,7 @@ my $code = do given %o<subcmd> {
     when 'lint'  { cmd-lint(%o) }
     when 'types' { cmd-types(%o) }
     when 'check' { cmd-check(%o) }
+    when 'reach' { cmd-reach(%o) }
     default { say "未知子命令：%o<subcmd>"; usage(); 2 }
 };
 exit $code;

@@ -1,0 +1,214 @@
+# =============================================================================
+# Reku::Reach —— 静态可达集清单（Precache M6 接入的「分区清单」产出方）。
+#
+# 从入口文件出发，沿 use / require 的本地模块边做闭包，输出：
+#   reachable_modules / unreachable_modules / confidence / compile_time_effects
+#
+# 口径（宁漏勿误，置信度自报）：
+#   · 边 = RakuAST Statement::Use ∪ Statement::Require；只保留本地 provides
+#     （lib/ 下扫出来的模块名，Reku::Distribution）。
+#   · require 的模块名可静态拼出（含 ::("Literal") 形式）→ 算边；
+#     动态名（变量/表达式）→ unresolved + confidence = static-incomplete。
+#   · compile_time_effects：可达文件里的 BEGIN / CHECK / INIT phaser。
+#   · 每文件一子进程（RakuAST 编译有进程级全局状态，同进程连 parse 互 use
+#     的多文件会污染 —— 与 Lint / TypesFork 同一理由）。
+#   · mode 仅回显（v1 不做分支敏感分析；静态闭包对什么 mode 都一样）。
+#   · content_digest 口径（消费方复算用）：对 lib/ 下全部 provides 文件按
+#     rel 排序，各行 "<rel>:<sha1(原文)>" 以 \n 连接后再 sha1。
+#
+# 子进程协议（stdout 单行 JSON）：
+#   {"ok":1,"file":"rel","deps":[...],"unresolved":[{"form","line"}],
+#    "effects":[{"kind","line"}]}
+#   {"ok":0,"file":"rel","error":"..."}
+# =============================================================================
+unit module Reku::Reach;
+
+use nqp;
+use JSON::Fast;
+use Reku::Distribution;
+
+# 本模块源码所在 lib/ 目录（开发模式给子进程 -I 用；安装模式不需要）。
+my $SOURCE-DIR = $?FILE.IO.parent.parent;
+
+# 子进程驱动：单文件 → deps / unresolved / effects 一行 JSON。
+# $*PROGRAM 绑成被查文件（很多文件用 `use lib $*PROGRAM.parent...` 找本地模块）。
+my constant CHILD-DRIVER = q:to/DRIVER/;
+use experimental :rakuast;
+use Reku::Parse;
+use JSON::Fast;
+my $file = @*ARGS[0].IO;
+my $rel = @*ARGS[1];
+my $*PROGRAM = $file;
+my $text;
+try { $text = $file.slurp; CATCH { default { Nil } } };
+unless $text.defined {
+    say to-json(%( ok => 0, file => $rel, error => 'unreadable' ));
+    exit 0;
+}
+my $p;
+my $err = '';
+try { $p = Reku::Parse::parse($text, :name($rel)); CATCH { default { $err = .message.lines.first(*.chars) // '?' } } };
+unless $p.defined {
+    say to-json(%( ok => 0, file => $rel, error => $err ));
+    exit 0;
+}
+my @deps;
+my @unresolved;
+my @effects;
+for $p.nodes -> $n {
+    given $n {
+        when RakuAST::Statement::Use {
+            my $name = $n.module-name.defined ?? $n.module-name.canonicalize !! '';
+            @deps.push($name) if $name.chars;
+        }
+        when RakuAST::Statement::Require {
+            my $name = $n.module-name.defined ?? $n.module-name.canonicalize !! '';
+            if $name ~~ /^ <[A..Z a..z _]> <[A..Z a..z 0..9 _ -]>* [ '::' <[A..Z a..z _]> <[A..Z a..z 0..9 _ -]>* ]* $/ {
+                @deps.push($name);
+            }
+            else {
+                my $o = $n.origin;
+                my $line = $o.defined ?? $p.line-of($o.from) + 1 !! 0;
+                my $form = $o.defined
+                    ?? $p.text.substr($o.from, $o.to - $o.from).subst(/\s+/, ' ', :g).trim
+                    !! '?';
+                @unresolved.push: %( form => $form, line => $line );
+            }
+        }
+        when RakuAST::StatementPrefix::Phaser::Begin
+          | RakuAST::StatementPrefix::Phaser::Check
+          | RakuAST::StatementPrefix::Phaser::Init {
+            my $o = $n.origin;
+            my $kind = $n.^name.subst('RakuAST::StatementPrefix::Phaser::', '');
+            @effects.push: %( kind => $kind.uc,
+                              line => ($o.defined ?? $p.line-of($o.from) + 1 !! 0) );
+        }
+    }
+}
+say to-json(%( ok => 1, file => $rel, deps => @deps.unique.sort.List,
+               unresolved => @unresolved.List, effects => @effects.List ));
+DRIVER
+
+#| 静态可达闭包。
+#| 返回 Hash：schema / entrypoint / mode / reachable_modules /
+#| unreachable_modules / confidence / unresolved / compile_time_effects /
+#| content_digest / raku_version / generated_at。
+our sub reach(
+    IO::Path:D $root,
+    Str:D :$entry!,
+    Str:D :$mode = 'eval',
+    Int:D :$jobs = 8,
+    --> Hash
+) is export {
+    my Int $n-jobs := $jobs > 0 ?? $jobs !! 8;
+    my $dist = Reku::Distribution.new;
+    my @provides = $dist.scan-provides($root).List;
+    my %path-of = $dist.provides-with-paths($root, @provides);
+    my %mod-of = %path-of.invert;
+
+    my $entry-rel := $entry.subst('\\', '/', :g).subst(/^ '.' \//, '');
+    my $entry-io := $entry.IO.is-absolute ?? $entry.IO !! $root.add($entry-rel);
+    die "reku reach：入口文件不存在：{$entry}\n" unless $entry-io.f;
+
+    # 子进程 -I：Reku 自己的 lib（开发态）+ 项目 lib（被解析文件的 use X 能静态解析）。
+    my $proj-lib = $root.add('lib');
+    my @pre = (|($SOURCE-DIR.add('Reku/Parse.rakumod').e
+                 ?? ('-I' ~ $SOURCE-DIR.Str) !! ()),
+               |($proj-lib.d ?? ('-I' ~ $proj-lib.absolute.Str) !! ()));
+    my $exec := $*EXECUTABLE.Str;
+
+    my %parsed;                 # rel => 子进程结果
+    my @queue = ($entry-rel,);
+    my %queued = $entry-rel => True;
+    my %reachable;              # 模块名 => True
+    my @unresolved;
+    my @effects;
+    my Int $failed = 0;
+
+    # 入口若本身在 lib/ 下（就是个模块）→ 它自己算可达。
+    with %mod-of{$entry-rel} -> $m { %reachable{$m} = True }
+
+    # BFS：每波 ≤ jobs 个子进程；一个文件解析完就把它的本地依赖排进下一波。
+    while @queue {
+        my @batch = @queue.splice(0, $n-jobs);
+        my @wave = @batch.map(-> $rel {
+            my $proc = Proc::Async.new($exec, |@pre, '-e', CHILD-DRIVER,
+                                       $root.add($rel).absolute.Str, $rel);
+            my @out; my @err;
+            $proc.stdout.tap(-> $c { @out.push: $c });
+            $proc.stderr.tap(-> $c { @err.push: $c });
+            %( promise => $proc.start, out => @out, err => @err, :$rel, :$proc )
+        });
+        for @wave -> $j {
+            my $proc = try { await $j<promise> };
+            my $rel = $j<rel>;
+            my $out := $j<out>.join;
+            my $err = $j<err>.join;
+            my $got := $out.chars ?? (try { from-json($out) }) !! Nil;
+            if $got ~~ Hash && $got<ok> {
+                %parsed{$rel} = $got;
+            }
+            else {
+                my $detail := $err.lines.first(*.chars)
+                    // ($out.chars
+                          ?? "子进程输出不是合法 JSON：{$out.substr(0, 120)}"
+                          !! '无输出');
+                %parsed{$rel} = %( ok => 0, file => $rel, error => $detail );
+            }
+        }
+        for @batch -> $rel {
+            my %r = %parsed{$rel};
+            unless %r<ok> {
+                $failed++;
+                # 可达文件解析失败 = 置信度不足的证据（不静默吞）
+                @unresolved.push: %( file => $rel, line => 0,
+                                     form => "parse-error: {%r<error>}" );
+                next;
+            }
+            for @(%r<unresolved>) -> %u {
+                @unresolved.push: %( file => $rel, line => %u<line>,
+                                     form => %u<form> );
+            }
+            for @(%r<effects>) -> %e {
+                @effects.push: %( module => (%mod-of{$rel} // $rel),
+                                  kind => %e<kind>, line => %e<line> );
+            }
+            for @(%r<deps>) -> $d {
+                next unless %path-of{$d}:exists;
+                %reachable{$d} = True;
+                my $p = %path-of{$d};
+                unless %queued{$p}++ { @queue.push($p) }
+            }
+        }
+    }
+
+    @effects = @effects.sort({ $^a<module> cmp $^b<module>
+                               || $^a<line> <=> $^b<line> });
+
+    %(
+        schema               => 1,
+        entrypoint           => $entry-rel,
+        mode                 => $mode,
+        reachable_modules    => @provides.grep({ %reachable{$_} }).sort.List,
+        unreachable_modules  => @provides.grep({ !%reachable{$_} }).sort.List,
+        confidence           => (@unresolved.elems == 0 && $failed == 0)
+                                  ?? 'certain' !! 'static-incomplete',
+        unresolved           => @unresolved.List,
+        compile_time_effects => @effects.List,
+        content_digest       => content-digest($root, %path-of),
+        raku_version         => $*RAKU.compiler.version.Str,
+        generated_at         => DateTime.now.Str,
+    );
+}
+
+#| lib/ 下全部 provides 文件的内容摘要（口径见文件头；消费方复算用）。
+sub content-digest(IO::Path:D $root, %path-of --> Str:D) {
+    my @lines;
+    for %path-of.values.sort -> $rel {
+        my $text = '';
+        try { $text = $root.add($rel).slurp; CATCH { default { Nil } } };
+        $text = '' unless $text.defined;
+        @lines.push: $rel ~ ':' ~ nqp::sha1($text);
+    }
+    nqp::sha1(@lines.join("\n"));
+}

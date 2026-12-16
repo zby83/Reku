@@ -170,6 +170,25 @@
   `360.zef.pm` 索引可查 `Reku:ver<1.3.0>:auth<zef:skyter10086>`（15 provides）。
   `raku-pm refresh Reku` 无需；`repos update zef` 后 `info Reku` 即见 1.3.0。
 
+## v1.4.0 已完成（2026-12-16）——Reku::Reach（Precache M6 接入）
+
+- `lib/Reku/Reach.rakumod` + `reku reach <入口> [目录]`：静态可达集清单
+  （Precache §11.1）——入口 → Use/Require 本地模块闭包；输出
+  reachable_modules / unreachable_modules / confidence / unresolved /
+  compile_time_effects / content_digest（schema 1）。
+- 口径：动态 require（`::($n)::X` / `require $x`）→ unresolved +
+  static-incomplete（消费方退化全量）；`require ::("Lit")::X` 全字面 →
+  静态边（canonicalize 实测）；每文件一子进程；子进程 -I 带 Reku lib +
+  项目 lib（否则被解析文件 `use X` 静态撞找不到模块 → parse-error）。
+- 测试 t/11-reach 29 断言；全套 241 全绿（2026-12-16）。
+- 实测坑：Raku 字符类区间是 `a..z` 不是 `a-z`（`<[A-Za-z]>` 编译报
+  "Unsupported use of - as character range"）；双引号串里 `{ }` 是块插值
+  （写测试夹具时 `"our sub f(--> Int) { 1 }"` 会把 `{ 1 }` 当成代码求值 →
+  用 `\{ \}` 或 q:to）；`[ %(...) ]` 会把 Hash 摊成多元素（要
+  `[ (%(...),) ]`）；本版 Rakudo 的 `Proc::Async.new(..., :cwd(...))`
+  不生效（子进程仍跟父进程 cwd，实测）。
+- 未做：mode 分支敏感分析（v1 mode 仅回显）；reach 无持久缓存。
+
 ## 环境（Windows + MSYS bash）
 
 - Rakudo Star 2026.11：`C:/rakudo/bin/raku.exe`（不在 PATH，全路径）

@@ -1,0 +1,159 @@
+use Test;
+use lib 'lib';
+use Reku::Reach;
+use JSON::Fast;
+
+# v1.4.0（Precache M6 接口）：Reku::Reach —— 静态可达集清单。
+# 覆盖：use / require / ::("Literal") 形式的边 + 不可达模块 + 动态 require
+# → unresolved/static-incomplete + BEGIN/CHECK/INIT effects + content_digest
+# + CLI `reku reach`（--json / --out / 缺入口退出码 / --mode 回显）。
+
+my $repo = $*PROGRAM.IO.parent.parent;
+my $dir = $repo.add('t').add('tmp-reach-' ~ $*PID);
+
+sub rm-tree(IO::Path $d) {
+    return unless $d.d;
+    for $d.dir -> $c {
+        $c.d ?? rm-tree($c) !! $c.unlink;
+    }
+    $d.rmdir;
+}
+
+sub write-fixture() {
+    $dir.add('lib/App').mkdir;
+    $dir.add('bin').mkdir;
+    spurt $dir.add('bin/app.raku'),
+        "use App::Main;\nsub MAIN \{ \}\n";
+    spurt $dir.add('bin/dyn.raku'),
+        "use App::Unres;\n";
+    spurt $dir.add('lib/App/Main.rakumod'), q:to/SRC/;
+unit module App::Main;
+use App::Util;
+use App::Begin;
+sub boot() {
+    require App::Dyn;
+    require ::("App")::Quoted;
+}
+SRC
+    spurt $dir.add('lib/App/Util.rakumod'), q:to/SRC/;
+unit module App::Util;
+use App::Deep;
+our sub u(--> Int) { 1 }
+SRC
+    spurt $dir.add('lib/App/Deep.rakumod'),
+        "unit module App::Deep;\nour sub d(--> Int) \{ 2 \}\n";
+    spurt $dir.add('lib/App/Dyn.rakumod'),
+        "unit module App::Dyn;\nour sub x(--> Int) \{ 3 \}\n";
+    spurt $dir.add('lib/App/Quoted.rakumod'),
+        "unit module App::Quoted;\nour sub q(--> Int) \{ 4 \}\n";
+    spurt $dir.add('lib/App/Orphan.rakumod'),
+        "unit module App::Orphan;\nour sub o(--> Int) \{ 5 \}\n";
+    spurt $dir.add('lib/App/Begin.rakumod'), q:to/SRC/;
+unit module App::Begin;
+BEGIN { my $x = 1 }
+CHECK { my $y = 2 }
+INIT { my $z = 3 }
+our sub b(--> Int) { 6 }
+SRC
+    spurt $dir.add('lib/App/Unres.rakumod'), q:to/SRC/;
+unit module App::Unres;
+sub f($n) {
+    require ::($n)::X;
+}
+SRC
+}
+
+write-fixture();
+LEAVE { rm-tree($dir) }
+
+# ---- 静态闭包（use + require + ::("Literal") 形式） ---------------------------
+{
+    my %r := Reku::Reach::reach($dir, :entry<bin/app.raku>);
+    is %r<schema>, 1, 'schema = 1';
+    is %r<entrypoint>, 'bin/app.raku', 'entrypoint 原样回显';
+    is %r<mode>, 'eval', 'mode 默认 eval';
+    is-deeply @(%r<reachable_modules>).List,
+        <App::Begin App::Deep App::Dyn App::Main App::Quoted App::Util>.List,
+        '可达闭包：use/require/::("Literal") 三种边都算（Orphan/Unres 不可达）';
+    is-deeply @(%r<unreachable_modules>).List, ('App::Orphan', 'App::Unres'),
+        '不可达 = provides − 可达';
+    is %r<confidence>, 'certain', '无动态 require → confidence certain';
+    is @(%r<unresolved>).elems, 0, 'unresolved 为空';
+    is-deeply @(%r<compile_time_effects>).List,
+        (%( module => 'App::Begin', kind => 'BEGIN', line => 2 ),
+         %( module => 'App::Begin', kind => 'CHECK', line => 3 ),
+         %( module => 'App::Begin', kind => 'INIT', line => 4 )),
+        'BEGIN/CHECK/INIT effects：模块名 + 1 基行号';
+    like %r<content_digest>, /^ <[0..9 A..F]> ** 40 $/, 'content_digest 是 sha1 十六进制';
+
+    # digest 确定性：同内容两次一致；改一个文件就变
+    my %r2 := Reku::Reach::reach($dir, :entry<bin/app.raku>);
+    is %r<content_digest>, %r2<content_digest>, 'content_digest 同内容稳定';
+    spurt $dir.add('lib/App/Orphan.rakumod'),
+        "unit module App::Orphan;\nour sub o(--> Int) \{ 55 \}\n";
+    my %r3 := Reku::Reach::reach($dir, :entry<bin/app.raku>);
+    isnt %r<content_digest>, %r3<content_digest>, '改文件 → content_digest 变';
+    # 恢复，避免影响下面用例
+    spurt $dir.add('lib/App/Orphan.rakumod'),
+        "unit module App::Orphan;\nour sub o(--> Int) \{ 5 \}\n";
+}
+
+# ---- 动态 require → unresolved + static-incomplete ---------------------------
+{
+    my %r := Reku::Reach::reach($dir, :entry<bin/dyn.raku>);
+    is %r<confidence>, 'static-incomplete', '动态 require → 置信度 static-incomplete';
+    is @(%r<unresolved>).elems, 1, 'unresolved 记 1 条';
+    my %u := @(%r<unresolved>)[0];
+    is %u<file>, 'lib/App/Unres.rakumod', 'unresolved 带文件';
+    is %u<line>, 3, 'unresolved 带 1 基行号';
+    like %u<form>, /'require'/, 'unresolved 带原文片段（require 关键字）';
+    ok %u<form>.contains('($n)'), 'unresolved 原文片段含动态名 ::($n)';
+    is-deeply @(%r<reachable_modules>).List, ('App::Unres',),
+        '动态边不计入可达集（宁漏勿误）';
+}
+
+# ---- mode 回显 + 缺失入口 ----------------------------------------------------
+{
+    my %r := Reku::Reach::reach($dir, :entry<bin/app.raku>, :mode<script>);
+    is %r<mode>, 'script', 'mode 原样回显';
+    my $threw = False;
+    {
+        Reku::Reach::reach($dir, :entry('bin/nope.raku'));
+        CATCH { default { $threw = $_.message.contains('入口文件不存在') } }
+    }
+    ok $threw, '缺失入口 → die 带明确信息';
+}
+
+# ---- CLI：reku reach --json / --out / 缺入口退出码 ---------------------------
+{
+    my $raku := $*EXECUTABLE.absolute;
+    my $cli := $repo.add('bin/reku.raku').absolute;
+    my sub run-cli(*@args --> Hash) {
+        my $p = run $raku, $cli.Str, |@args, :out, :err;
+        my $out := $p.out.slurp(:close);
+        my $err := $p.err.slurp(:close);
+        %( :exitcode($p.exitcode), :$out, :$err )
+    }
+
+    my %r = run-cli('reach', 'bin/app.raku', $dir.Str, '--json');
+    is %r<exitcode>, 0, 'CLI reach --json exit 0';
+    my $j := from-json(%r<out>);
+    is $j<schema>, 1, 'CLI JSON schema=1';
+    is-deeply @($j<reachable_modules>).List,
+        <App::Begin App::Deep App::Dyn App::Main App::Quoted App::Util>.List,
+        'CLI JSON 可达集与库层一致';
+
+    my $out-file := $dir.add('reach.json');
+    my %r2 = run-cli('reach', 'bin/app.raku', $dir.Str, '--out=' ~ $out-file.Str, '--quiet');
+    is %r2<exitcode>, 0, 'CLI reach --out exit 0';
+    is %r2<out>, '', '--out --quiet 不打印';
+    ok $out-file.f, '--out 写出文件';
+    is from-json($out-file.slurp)<entrypoint>, 'bin/app.raku', '--out 文件是可达集 JSON';
+    $dir.add('reach.json').unlink;
+
+    my %r3 = run-cli('reach');
+    is %r3<exitcode>, 2, 'CLI reach 缺入口 → exit 2';
+    like %r3<out>, /'需要入口文件'/, '缺入口提示语';
+}
+
+done-testing;

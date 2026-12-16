@@ -32,7 +32,8 @@
     "Reku::Fmt::Rules": "lib/Reku/Fmt/Rules.rakumod",
     "Reku::Fmt::Rule": "lib/Reku/Fmt/Rule.rakumod",
     "Reku::Distribution": "lib/Reku/Distribution.rakumod",
-    "Reku::Suppress": "lib/Reku/Suppress.rakumod"
+    "Reku::Suppress": "lib/Reku/Suppress.rakumod",
+    "Reku::Reach": "lib/Reku/Reach.rakumod"
   },
   "raku": "6.d",
   "source-url": "https://gitee.com/skyter10086/reku.git",
@@ -50,5 +51,5 @@
   "test-depends": [
     "Test"
   ],
-  "version": "1.3.3"
+  "version": "1.4.0"
 }

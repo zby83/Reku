@@ -3,7 +3,7 @@
 **Raku 语言的静态工具集**——解析、检查、格式化、渐进类型检查。
 渐进式路线：100% 保留原生语法，不碰语言核心，只补工具。
 
-**当前版本：1.3.3**（以 `META6.json` 为唯一事实来源）
+**当前版本：1.4.0**（以 `META6.json` 为唯一事实来源）
 
     raku-pm install Reku
 
@@ -19,7 +19,8 @@
 | `Reku::Stubs` | 依赖模块公开 API 签名提取 + typecache（hash 未变免解析） | ✅ v0.4.0 |
 | `Reku::Lint` | 四规则静态检查（子进程波次 + baseline + --staged） | ✅ v0.5.0 |
 | `Reku::Fmt` | 格式化（七规则 + 保真双检；--check/--write/staged） | ✅ v0.5.0 |
-| `reku` CLI | `check/fmt/lint/types` 总入口（bin/reku.raku） | ✅ v0.5.0 |
+| `Reku::Reach` | 静态可达集清单（入口 → use/require 闭包 + confidence + compile_time_effects；Precache M6 接入） | ✅ v1.4.0 |
+| `reku` CLI | `check/fmt/lint/types/reach` 总入口（bin/reku.raku） | ✅ v0.5.0 |
 | `tools/corpus-regress.raku` | 全语料零误报回归（raku-pm + Duckula，types 双档 + 可选 lint，`--json` 报告） | ✅ v0.6.0 |
 | `tools/corpus-check-fork.raku` | fork 版真实语料审计（每文件一子进程，G2 假绿修复后的口径） | ✅ v1.0.0 |
 | `tools/corpus-fmt-idempotent.raku` | fmt 幂等性回归（第二遍 changed=False） | ✅ v1.0.0 |
