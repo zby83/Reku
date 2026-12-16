@@ -333,11 +333,11 @@ sub cmd-check(%o --> Int) {
     my $fmt = Reku::Fmt.new;
     my $fr = $fmt.fmt(%o<dir>.IO, :quiet(True),
                       :jobs(%o<jobs>), :staged(%o<staged>));
-    my @changed = @($fr<results>).grep({ .<changed> && !.<error>.defined }).elems;
-    my $ok = !$hard-lint && !$fr<results>.grep({ .<error>.defined }).elems && !@changed;
+    my $changed := @($fr<results>).grep({ .<changed> && !.<error>.defined }).elems;
+    my $ok := !$hard-lint && !$fr<results>.grep({ .<error>.defined }).elems && !$changed;
     unless %o<quiet> {
         say "==> reku check：lint 硬错误=" ~ ($hard-lint ?? '有' !! '无')
-          ~ "、fmt=" ~ (@changed ?? "{@changed} 文件待格式化" !! '已格式化')
+          ~ "、fmt=" ~ ($changed ?? "{$changed} 文件待格式化" !! '已格式化')
           ~ ($fr<results>.grep({ .<error>.defined }).elems
               ?? "、fmt 错误 {@($fr<results>).grep({ .<error>.defined }).elems} 个" !! '');
         say $ok ?? "  ✓ 通过" !! "  ✗ 不通过";

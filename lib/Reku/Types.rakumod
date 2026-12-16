@@ -44,9 +44,9 @@ my %native-to-box = (
     'num'    => 'Num',
     'str'    => 'Str',
     'uint'   => 'UInt',
-    'int8'   => 'Int',  'int16'  => 'Int',  'int32'  => 'Int',  'int64'  => 'Int',
+    'int8'   => 'Int', 'int16'  => 'Int', 'int32' => 'Int', 'int64' => 'Int',
     'uint8'  => 'UInt', 'uint16' => 'UInt', 'uint32' => 'UInt', 'uint64' => 'UInt',
-    'num32'  => 'Num',  'num64'  => 'Num',
+    'num32'  => 'Num', 'num64'  => 'Num',
 );
 
 #| 内置类型父类表（静态格用；只收实测/文档确定的边，宁缺勿滥）。
@@ -217,10 +217,10 @@ our sub container-elem(Reku::Types::T $t, Str:D $varname --> Reku::Types::T) {
 #| 一个变量符号：名字（sigil 全形态 "$x"）、类型（Nil = 无标注）、
 #| 定义度来源、声明行号。
 class Reku::Types::VarSym {
-    has Str:D $.name is required;          # "$x" / "@d" / "%h"
-    has Reku::Types::T $.type;             # Nil = 无标注
-    has Str:D $.scope is required;         # "my" | "our" | "state"…
-    has Int:D $.line is required;          # 0 基
+    has Str:D $.name is required;   # "$x" / "@d" / "%h"
+    has Reku::Types::T $.type;      # Nil = 无标注
+    has Str:D $.scope is required;  # "my" | "our" | "state"…
+    has Int:D $.line is required;   # 0 基
     #| 标注里的 :D/:U 已折进 type；这里记未标定义度时声明是否带值初始化
     #| （推断用）。
     has Bool:D $.initialized = False;
@@ -361,7 +361,7 @@ class Reku::Types::Infer {
                                 && $child ~~ RakuAST::Type::Simple;
                     my $pname;
                     try { $pname = $child.name.canonicalize;
-                          CATCH { default { Nil } } };
+                        CATCH { default { Nil } } };
                     if $pname.defined {
                         $!symbols.class-parent{$cname} = $pname;
                         last;
@@ -585,7 +585,7 @@ class Reku::Types::Infer {
                 my $mname;
                 if $p.^name eq 'RakuAST::Call::Method' {
                     try { $mname = $p.name.canonicalize;
-                          CATCH { default { Nil } } };
+                        CATCH { default { Nil } } };
                 }
                 if $mname.defined && $mname eq 'new' {
                     my $base = $node.operand;
@@ -595,7 +595,7 @@ class Reku::Types::Infer {
                             || $base ~~ RakuAST::Term::Name) {
                         my $bn;
                         try { $bn = $base.name.canonicalize;
-                              CATCH { default { Nil } } };
+                            CATCH { default { Nil } } };
                         return Reku::Types::T.simple($bn) if $bn.defined;
                     }
                     # `Array[Str].new`：operand 是 Type::Parameterized → 带实参返回
@@ -667,6 +667,9 @@ class Reku::Types::Infer {
     method !var-name($node) {
         if $node ~~ RakuAST::Var::Lexical { return $node.name }
         if $node ~~ RakuAST::ApplyPostfix {
+            # 方法调用赋值 `$obj.attr = …` 不是给 $obj 赋值——跳过（否则
+            # RHS 类型与 $obj 的标注比较 → 误报 E-ASSIGN，fire-fly 实测）。
+            return Nil if $node.postfix ~~ RakuAST::Call::Method;
             # %h<key> = … 的左值在 .operand
             return self!var-name($node.operand);
         }
@@ -709,7 +712,11 @@ class Reku::Types::Infer {
 }
 
 #| 便捷入口：源码 → 推断结果对象。
-our sub infer(Str:D $text, Str:D :$name = '<input>' --> Reku::Types::Infer:D) is export {
+our sub infer(
+    Str:D $text,
+    Str:D :$name = '<input>',
+    --> Reku::Types::Infer:D
+) is export {
     my $p = Reku::Parse::parse($text, :$name);
     Reku::Types::Infer.new(:parsed($p))
 }

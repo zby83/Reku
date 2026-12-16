@@ -1,5 +1,23 @@
 # Changes
 
+## 1.5.3 - 2026-12-16
+
+- **修 `reku check` 门禁恒不通过**：`cmd-check` 里 `my @changed = … .elems`
+  把计数塞进单元素数组 → `!@changed` 恒 False、`fmt=` 文案恒
+  "N 文件待格式化"（哪怕 N=0）。改标量 `$changed`；t/07 补 6 条 e2e
+  断言（干净目录 exit 0 / 未格式化 exit 1）。
+- **修 `Reku::Fmt::Source` 自举重试路径缺 `use Reku::Parse`**：fmt 子进程
+  只 `use Reku::Fmt`，遇 `unit module + our sub is export` 文件（Reku 自身
+  Check/Stubs/Types）触发 retry 时 `Reku::Parse::forget-names` 找不到符号
+  （Could not find symbol '&forget-names'）。补 `use Reku::Parse;`；
+  t/12 补子进程回归 3 断言。
+- **修 `reku types` 属性赋值/属性索引赋值误报 E-ASSIGN**：`$ctx.status = $status`
+  的左值是 ApplyPostfix（postfix 为 `RakuAST::Call::Method`），`var-name`
+  无条件穿透到 `$ctx`，拿 RHS 类型比接收者标注（fire-fly 实测 4 条误报）。
+  `var-name` 遇 `Call::Method` 返回 Nil；t/03 补 2 断言。
+- 自身 fmt：Check/Stubs/Types 三文件对齐当前规则；`reku check .` 自举通过。
+- 验收：十三套 268 断言全绿（t/03 40、t/07 20、t/12 12）。
+
 ## 1.5.2 - 2026-12-16
 
 - **修二次解析撞 "Merging GLOBAL symbols failed"（fire-fly 实测）**：`unit

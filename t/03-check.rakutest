@@ -93,6 +93,22 @@ use Reku::Check;
     is (@r.grep({ .contains('E-ASSIGN') })).elems, 1,
       'int ← Str 报 E-ASSIGN（运行时对拍：X:: 炸）';
 }
+{
+    # 回归（fire-fly 实测）：属性赋值 / 属性哈希索引赋值不是给接收者变量赋值，
+    # 不能拿 RHS 类型去比接收者的标注（曾误报 $ctx 标注 Context ← Int）。
+    my @r = Reku::Check::report(
+        "class Ctx \{ has \$.status; has \$.content-type; \}\nsub sse(Ctx \$ctx, Int \$status) \{\n    \$ctx.status = \$status;\n    \$ctx.content-type = 'text/event-stream';\n\}\n"
+    ).List;
+    is (@r.grep({ .contains('E-ASSIGN') })).elems, 0,
+      '属性赋值 $ctx.attr = … 不误报 E-ASSIGN';
+}
+{
+    my @r = Reku::Check::report(
+        "class Ctx2 \{ has \$.attr; \}\nsub f(Ctx2 \$obj) \{\n    \$obj.attr<k> = 6;\n\}\n"
+    ).List;
+    is (@r.grep({ .contains('E-ASSIGN') })).elems, 0,
+      '属性索引赋值 $obj.attr<k> = … 不误报 E-ASSIGN';
+}
 
 # ---- 三档严格度 ------------------------------------------------------------
 

@@ -4,6 +4,7 @@
 # 合并上游改动前先跑 t/fmt-fidelity.t。
 use nqp;
 use experimental :rakuast;
+use Reku::Parse;
 
 #| A comment found in the source: plain `#` to the end of the line, or an
 #| embedded `#`(...)` comment.

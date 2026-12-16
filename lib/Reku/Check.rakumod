@@ -63,9 +63,9 @@ sub core-can(Str:D $type-name, Str:D $method) {
 
 #| 一条诊断：错误码 + 定位（1 基行列）+ 消息。
 class Reku::Check::Diag {
-    has Str:D $.code is required;      # E-ASSIGN / E-RET / E-ARG / W-STYLE…
-    has Int:D $.line is required;      # 1 基
-    has Int:D $.col is required;       # 1 基
+    has Str:D $.code is required;  # E-ASSIGN / E-RET / E-ARG / W-STYLE…
+    has Int:D $.line is required;  # 1 基
+    has Int:D $.col is required;   # 1 基
     has Str:D $.message is required;
 
     #| baseline 指纹：code + 行内容（不含列——列会随编辑漂移）。
@@ -224,7 +224,13 @@ class Reku::Check::Checker {
         self!walk-args($!parsed.ast, %seen, %local-cands, %stub-cands);
     }
 
-    method !walk-args(RakuAST::Node:D $n, %seen, %local-cands, %stub-cands --> Nil) {
+    method !walk-args(
+        RakuAST::Node:D $n,
+        %seen,
+        %local-cands,
+        %stub-cands,
+        --> Nil
+    ) {
         return if %seen{$n.WHICH}++;
         if $n ~~ RakuAST::Call::Name {
             my $fname;
@@ -358,37 +364,37 @@ class Reku::Check::Checker {
                             # A：RakuAST 基类的 .can 查不到子类方法（基类
                             # 未声明子类方法），层级上不可判 → 放行
                         } else {
-                        my $auth := core-can($tname, $mname);
-                        my $in-static = %known-meth{".$mname"}:exists;
-                        if $auth.defined {
-                            # ② CORE 类型：.can 权威
-                            unless $auth {
-                                self!diag('E-METHOD', $n,
-                                  "类型 {$tname} 上无方法 .{$mname}（no-method）");
-                            }
-                        } else {
-                            #（:exists 不能跟 ||——adverb 吃中缀，分步判）
-                            my $in-domain = %known-class{$tname}:exists;
-                            $in-domain = True if %known-module{$tname}:exists;
-                            # ③ 已知域内类型：静态方法面没有 → 查父类链；
-                            #    外部模块类型（不在已知域）→ 放行
-                            if $in-domain && !$in-static && !$is-test {
-                                # 隐式父类 Mu 兜底（Raku 所有类 is Mu——
-                                # Mu.can('clone') 实测 True，无 is 的 class
-                                # 的继承方法面靠它）
-                                my $parent := $!infer.symbols.class-parent{$tname} // 'Mu';
-                                my $pass = False;
-                                # B：父类方法面——CORE 父类 .can 权威；
-                                # 非 CORE 父类（外部/跨文件）不可知 → 放行
-                                my $pa := core-can($parent, $mname);
-                                $pass = True unless $pa.defined && !$pa;
-                                unless $pass {
+                            my $auth := core-can($tname, $mname);
+                            my $in-static = %known-meth{".$mname"}:exists;
+                            if $auth.defined {
+                                # ② CORE 类型：.can 权威
+                                unless $auth {
                                     self!diag('E-METHOD', $n,
-                                      "对象方法 .{$mname} 不在已知方法面"
-                                      ~ "（本文件+依赖模块，类型 {$tname}）（no-method）");
+                                      "类型 {$tname} 上无方法 .{$mname}（no-method）");
+                                }
+                            } else {
+                                #（:exists 不能跟 ||——adverb 吃中缀，分步判）
+                                my $in-domain = %known-class{$tname}:exists;
+                                $in-domain = True if %known-module{$tname}:exists;
+                                # ③ 已知域内类型：静态方法面没有 → 查父类链；
+                                #    外部模块类型（不在已知域）→ 放行
+                                if $in-domain && !$in-static && !$is-test {
+                                    # 隐式父类 Mu 兜底（Raku 所有类 is Mu——
+                                    # Mu.can('clone') 实测 True，无 is 的 class
+                                    # 的继承方法面靠它）
+                                    my $parent := $!infer.symbols.class-parent{$tname} // 'Mu';
+                                    my $pass = False;
+                                    # B：父类方法面——CORE 父类 .can 权威；
+                                    # 非 CORE 父类（外部/跨文件）不可知 → 放行
+                                    my $pa := core-can($parent, $mname);
+                                    $pass = True unless $pa.defined && !$pa;
+                                    unless $pass {
+                                        self!diag('E-METHOD', $n,
+                                          "对象方法 .{$mname} 不在已知方法面"
+                                          ~ "（本文件+依赖模块，类型 {$tname}）（no-method）");
+                                    }
                                 }
                             }
-                        }
                         } # end A: RakuAST 基类放行
                     }
                 }

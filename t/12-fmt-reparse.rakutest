@@ -102,4 +102,22 @@ RAKU
         '导出 sub 二次解析不撞 already been exported';
 }
 
+# ---- 自举子进程：只 use Reku::Fmt（不预加载 Reku::Parse）重试路径也能解析 ----
+# fmt 驱动子进程只 use Reku::Fmt；Source 的重试路径调 Reku::Parse::forget-names，
+# 缺 use Reku::Parse 时会报 Could not find symbol '&forget-names'（Check.rakumod 实测）。
+{
+    my $root = $*PROGRAM.parent.parent;
+    my $file = $root.add('lib/Reku/Check.rakumod');
+    my $code = 'use Reku::Fmt; my $f = @*ARGS[0].IO; '
+             ~ 'my $r = Reku::Fmt.new.format($f.slurp, :name($f.basename)); '
+             ~ 'print "child-ok";';
+    my $proc = run($*EXECUTABLE.Str, '-I' ~ $root.add('lib').Str,
+                   '-e', $code, $file.Str, :out, :err);
+    my $out = $proc.out.slurp(:close);
+    my $err = $proc.err.slurp(:close);
+    is $proc.exitcode, 0, '子进程（只 use Reku::Fmt）format Check.rakumod 退出码 0';
+    like $out, /'child-ok'/, '子进程格式化成功输出 child-ok';
+    ok !$err.chars, '子进程无 stderr';
+}
+
 done-testing;

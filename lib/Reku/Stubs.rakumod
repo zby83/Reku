@@ -35,8 +35,8 @@ class Reku::Stubs::Sig {
 
 #| 一个模块的公开 API 面（typecache 值）。
 class Reku::Stubs::ModuleAPI {
-    has Str:D $.module is required;          # "Foo::Bar"
-    has Str:D $.source-hash is required;     # 源码 sha256
+    has Str:D $.module is required;       # "Foo::Bar"
+    has Str:D $.source-hash is required;  # 源码 sha256
     has @.sig-list;
     #| 提取耗时（秒，缓存命中验证用）。
     has Numeric $.elapsed = 0;
@@ -44,8 +44,8 @@ class Reku::Stubs::ModuleAPI {
 
 #| 缓存仓库：磁盘 JSON + 内存层。
 class Reku::Stubs::TypeCache {
-    has IO::Path:D $.path is required;       # .typecache.json 路径
-    has %!store;                             # module => %( :sha256, :sigs )
+    has IO::Path:D $.path is required;  # .typecache.json 路径
+    has %!store;                        # module => %( :sha256, :sigs )
 
     submethod TWEAK(--> Nil) {
         if $.path.e {
@@ -111,7 +111,11 @@ sub text-sha256(Str:D $text --> Str:D) {
 }
 
 #| 从解析好的源码提取公开 API 签名（单模块，不做缓存）。
-our sub extract(Str:D $text, Str:D :$module = '<anon>' --> Reku::Stubs::ModuleAPI:D) is export {
+our sub extract(
+    Str:D $text,
+    Str:D :$module = '<anon>',
+    --> Reku::Stubs::ModuleAPI:D
+) is export {
     my $start = now;
     my $p = Reku::Parse::parse($text, :name($module));
     my $inf = Reku::Types::Infer.new(:parsed($p));
