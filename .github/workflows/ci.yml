@@ -1,0 +1,36 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Raku
+        uses: Raku/setup-raku@v1
+        with:
+          raku-version: latest
+
+      - name: Install dependencies
+        run: zef install --deps-only --/test .
+
+      - name: Run tests
+        shell: bash
+        run: |
+          set -e
+          for f in t/*.rakutest; do
+            echo "==> $f"
+            raku -Ilib "$f"
+          done
+
+      - name: Self gate (reku check)
+        run: raku -Ilib bin/reku.raku check .
+
+      - name: Self gate (reku types)
+        run: raku -Ilib bin/reku.raku types . --no-cache
