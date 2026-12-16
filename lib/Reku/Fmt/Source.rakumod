@@ -94,7 +94,10 @@ class Reku::Fmt::Source {
         # $ctx = 当前包全名（'' = 顶层）。例程必须带包上下文收集：
         # `our sub` 装进所在包的 WHO（如 Reku::Client::&normalize-path），
         # 只推裸名会去 GLOBAL 找（找不到 = 静默不删 = 重解析撞车）。
-        sub collect(RakuAST::Node:D $node, Str:D $ctx = '' --> Nil) {
+        # Same as Reku::Parse: visit-children can yield a type-object slot
+        # for an uninitialized attribute; `:D` would throw before the body.
+        sub collect($node, Str:D $ctx = '' --> Nil) {
+            return unless $node.defined;
             my $new-ctx = $ctx;
             # our / unit 都要收：`unit class X` 实测 scope='unit'，只认 'our'
             # 会让 unit 类的二次解析撞 Redeclaration（fmt 每条规则后重解析）。
@@ -182,7 +185,9 @@ class Reku::Fmt::Source {
         )
     }
 
-    method !walk(RakuAST::Node:D $node, %seen --> Nil) {
+    method !walk($node, %seen --> Nil) {
+        # Same as Reku::Parse: skip undefined children (type-object slots).
+        return unless $node.defined;
         return if %seen{$node.WHICH}++;
         my $origin = $node.origin;
         @!nodes.push($node) if $origin;

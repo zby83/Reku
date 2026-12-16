@@ -72,7 +72,13 @@ class Reku::Parsed {
         )
     }
 
-    method !walk(RakuAST::Node:D $node, %seen --> Nil) {
+    method !walk($node, %seen --> Nil) {
+        # RakuAST's visit-children can hand out uninitialized attribute slots
+        # (e.g. the type object RakuAST::Regex::Backtrack::Ratchet). With a
+        # `RakuAST::Node:D` signature the check throws before the body runs:
+        # "must be an object instance ... not a type object".
+        # Wide signature + explicit skip (same as Check / Types / Stubs walk).
+        return unless $node.defined;
         return if %seen{$node.WHICH}++;
         my $origin = $node.origin;
         @!nodes.push($node) if $origin;
@@ -206,7 +212,10 @@ class Reku::Parsed {
 sub forget-packages(RakuAST::CompUnit:D $ast --> Nil) {
     my @names;
     # $ctx = 当前包全名（'' = 顶层）。例程必须带包上下文收集。
-    sub collect(RakuAST::Node:D $node, Str:D $ctx = '' --> Nil) {
+    # Same as !walk: visit-children can yield type-object slots (uninitialized
+    # attributes); a `:D` signature would throw before the body. Wide + skip.
+    sub collect($node, Str:D $ctx = '' --> Nil) {
+        return unless $node.defined;
         my $new-ctx = $ctx;
         # our / unit 都要收（unit 的 scope='unit'，只认 our 会漏）。
         # 续行：Raku 只认行尾运算符，&& 挂行首会 Missing block。

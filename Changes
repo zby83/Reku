@@ -1,5 +1,25 @@
 # Changes
 
+## 1.5.0 - 2026-12-16
+
+- **修 `Reku::Parse` 解析崩溃（Ratchet 类型对象槽）**：`visit-children` 对
+  `RakuAST::Regex::BacktrackModifiedAtom` 会给出未初始化的
+  `RakuAST::Regex::Backtrack::Ratchet` 类型对象；`collect` / `!walk` 原签名
+  `RakuAST::Node:D` 在进入方法体前就抛 "must be an object instance ... not a
+  type object"。实测触发：Rakuish
+  `lib/Rakuish/REPL/Session/Completion.rakumod` 的 `/^ use:/`（冒号结尾
+  regex）；该文件被判 parse-error 后，`reku reach` 丢掉整个子树（rakuish
+  可达集 82 -> 修复后 86）。
+  - 修法：签名放宽为 `$node` + `return unless $node.defined`（与 Check /
+    Types / Stubs 的 walk 同口径）；`Reku::Fmt::Source` 同族两处一并修。
+  - 回归：t/01 +2（冒号结尾 regex 不再炸）。
+- **`reku version` 子命令**：`--version` / `-V` 的等价写法（原 flag 保留）。
+  t/07 +3（exit 0 / 格式 / 与 --version 一致）。
+- **修 `reku --help` 双打 + exit 2**：`usage() and exit 0` 里 usage 返回
+  Nil，条件短路落空，落到「无子命令」分支。改为显式 if + exit 0。
+  t/07 +2（exit 0 / usage 只一份）。
+- 验收：十二套 248 断言全绿（t/01 17、t/07 14）。
+
 ## 1.4.0 - 2026-12-16
 
 - **`Reku::Reach` + `reku reach`（Precache M6 接入）**：静态可达集清单

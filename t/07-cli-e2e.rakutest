@@ -23,6 +23,23 @@ sub run-cli(*@args --> Hash) {
     like %r<out>, /^ 'reku ' \d+ '.' \d+ '.' \d+ /, '--version 打印 reku X.Y.Z';
 }
 
+# v1.5.0: `reku version` 子命令（--version / -V 的等价写法）
+{
+    my %r = run-cli('version');
+    is %r<exitcode>, 0, 'version 子命令 exit 0';
+    like %r<out>, /^ 'reku ' \d+ '.' \d+ '.' \d+ /, 'version 子命令打印 reku X.Y.Z';
+    my %v = run-cli('--version');
+    is %r<out>, %v<out>, 'version 与 --version 输出一致';
+}
+
+# v1.5.0: --help 只打印一次且 exit 0（旧写法 `usage() and exit 0` 因
+# usage 返回 Nil 而落空：打印两遍 + exit 2）
+{
+    my %r = run-cli('--help');
+    is %r<exitcode>, 0, '--help exit 0';
+    is %r<out>.comb('用法').elems, 1, '--help 只打印一份 usage';
+}
+
 # ---- types --strict-all 阳性 + baseline 豁免链 ----------------------------
 {
     my $dir = $root.add('t').add('tmp-e2e');

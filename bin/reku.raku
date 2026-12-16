@@ -24,7 +24,7 @@ sub usage(--> Nil) {
 
     用法：
       reku <子命令> [目录] [选项]
-      reku --version | -V         打印版本（单一事实源 META6.json）
+      reku version | --version | -V         打印版本（单一事实源 META6.json）
 
     子命令：
       check [目录]        轻量门禁：lint 硬错误 + fmt --check（不通过则退出码 1）
@@ -391,8 +391,11 @@ sub reku-version(--> Str) {
 }
 
 my %o = parse-args(@*ARGS);
-usage() and exit 0 if %o<help>:exists && %o<help>;
-if %o<version> {
+if %o<help>:exists && %o<help> {
+    usage();
+    exit 0;
+}
+if %o<version> || %o<subcmd> eq 'version' {
     say 'reku ', reku-version();
     exit 0;
 }

@@ -49,4 +49,15 @@ my $sf = Reku::SourceFiles.source-file("x.rakumod".IO);
 ok $sf, 'source-file 认 .rakumod';
 nok Reku::SourceFiles.source-file("x.txt".IO), 'source-file 拒 .txt';
 
+# ---- Parse: regex adverb slot -------------------------------------------
+# `/^ use:/` 这种以冒号结尾的 regex 会产出 RakuAST::Regex::BacktrackModifiedAtom，
+# 其 Ratchet 子槽是未初始化的类型对象。旧 collect/walk 的 `RakuAST::Node:D`
+# 签名会在进入方法体前直接抛 "not a type object"（2026-12-16 实测 Rakuish
+# REPL/Session/Completion.rakumod 触发）。这条钉住回归。
+lives-ok {
+    my $src := 'my $x = "" ~~ /^ use:/;' ~ "\n" ~ 'say 1;' ~ "\n";
+    my $rp = Reku::Parse::parse($src, :name('regex-colon'));
+    ok $rp.nodes.elems > 0;
+}, 'parse 含冒号结尾 regex 的文件不炸（Ratchet 类型对象槽）';
+
 done-testing;
