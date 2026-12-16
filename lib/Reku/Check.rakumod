@@ -56,9 +56,13 @@ sub core-can(Str:D $type-name, Str:D $method) {
     # 实测）——角色 → 未知（Nil）放行，判断交运行时。
     my $how := (try { $t.HOW.^name }) // '';
     return Nil if $how.contains('Role');
+    # 编译单元里 `use` 的外部模块只留下 PackageHOW/ModuleHOW 占位（未真正
+    # 加载），方法面不可知 → 未知放行（否则 .can 为空 → 误报 E-METHOD）。
+    return Nil if $how eq 'Perl6::Metamodel::PackageHOW'
+               || $how eq 'Perl6::Metamodel::ModuleHOW';
     my $ok;
     try { $ok = so $t.can($method); CATCH { default { Nil } } };
-    $ok.Bool
+    $ok.defined ?? $ok.Bool !! Nil
 }
 
 #| 一条诊断：错误码 + 定位（1 基行列）+ 消息。

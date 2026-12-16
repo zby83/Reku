@@ -60,4 +60,17 @@ lives-ok {
     ok $rp.nodes.elems > 0;
 }, 'parse 含冒号结尾 regex 的文件不炸（Ratchet 类型对象槽）';
 
+# 自举：目标文本声明与进程已加载模块同名的 unit module（Reku::Parse 自身）——
+# 解析期间暂存摘除原包、解析后恢复原包（进程状态不变）。
+{
+    my $self-src = "unit module Reku::Parse;\nour sub zzz-probe() is export \{ 1 \}\n";
+    lives-ok {
+        my $sp = Reku::Parse::parse($self-src, :name('self-parse'));
+        ok $sp.nodes.elems > 0;
+    }, '自举：解析已加载同名模块 Reku::Parse 不撞 Redeclaration';
+    my $after = try { Reku::Parse::parse("my \$q = 1;\n", :name('after-self')) };
+    ok $after.defined && $after.ast.^name eq 'RakuAST::CompUnit',
+       '自举解析后 Reku::Parse 仍可用（原包已恢复）';
+}
+
 done-testing;

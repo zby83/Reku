@@ -1,5 +1,23 @@
 # Changes
 
+## 1.5.4 - 2026-12-16
+
+- **修 `reku types` 自举（扫描 Reku 自身 3 文件解析失败 + E-METHOD 误报）**：
+  - `Reku::Parse::parse-ast`：目标文本声明的 unit 包在进程已加载时（自举：
+    Reku::Check/Types/Suppress/Parse/Stubs），编译撞 Redeclaration /
+    already exported，且 `forget-packages` 会删掉已装载包导致后续调用缺
+    符号。改为解析期间暂存并摘除原包、解析后原样恢复（`unit-package-name`
+    / `package-parent`）；t/01 补自举回归、t/03 补自举 report 回归。
+  - `Reku::Check::core-can`：编译单元里 `use` 的外部模块在 GLOBAL 只留
+    PackageHOW/ModuleHOW 占位（未真正加载），`.can` 为空被当真实类 →
+    E-METHOD 误报（自举 bin/reku.raku `.fmt`/`.format`）。占位按未知放行
+    （Nil）；`.can` 异常时也返回 Nil 而非 False；t/03 补占位回归。
+  - t/03 测试夹具里故意写的 `returns Int { return "s" }` 行标注
+    `# reku: ignore[E-RET]`。
+  - 自举验收：Reku 自身 `reku check .` ✓、`reku types .` 40 文件 0 失败
+    0 诊断 ✓；fire-fly `reku types .` 74 文件 0 诊断 ✓。
+- 验收：十三套 274 断言全绿（t/01 20、t/03 43）。
+
 ## 1.5.3 - 2026-12-16
 
 - **修 `reku check` 门禁恒不通过**：`cmd-check` 里 `my @changed = … .elems`

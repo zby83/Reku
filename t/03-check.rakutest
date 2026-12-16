@@ -24,7 +24,7 @@ use Reku::Check;
 }
 # 运行时真炸对拍
 {
-    sub f() returns Int { return "s"; }  # phaser 层面静态写不出来，用 EVAL 对拍
+    sub f() returns Int { return "s"; }  # reku: ignore[E-RET] phaser 层面静态写不出来，用 EVAL 对拍
     my $blown = False;
     try {
         EVAL 'my @r; sub fx() returns Int { return "s" }; fx(); CATCH { default { $blown = True } }';
@@ -275,6 +275,26 @@ $c.arity();
 SRC
     is (+Reku::Check::report($src, :name<nm7>).List.grep({ .contains('E-METHOD') })).Int,
       0, 'no-method：role 类型（Callable）放行（.can 不权威）';
+}
+{
+    # 回归（自举）：文本 `use Reku::Fmt;` 编译后 GLOBAL 只留下 PackageHOW 占位，
+    # core-can 不能把占位当真实类（否则 .can 为空 → 误报 E-METHOD）。
+    my $src := q:to/SRC/;
+use Reku::Fmt;
+sub f(Reku::Fmt $x) { $x.whatever; }
+SRC
+    is (+Reku::Check::report($src, :name<nm8>).List.grep({ .contains('E-METHOD') })).Int,
+      0, 'no-method：use 模块的 PackageHOW 占位 → 未知放行（不误报）';
+}
+
+# ---- 回归（自举）：report 解析与已加载模块同名的 unit module -----------------
+{
+    my $self-src = "unit module Reku::Check;\nour sub zzz-probe() is export \{ 1 \}\n";
+    my $ok = try { Reku::Check::report($self-src, :name('self-check')).List; 'ok' };
+    ok $ok.defined, '自举：report 解析已加载同名模块 Reku::Check 不炸';
+    my @after = Reku::Check::report("my Int \$x = 0;\n\$x = \"s\";\n").List;
+    is (@after.grep({ .contains('E-ASSIGN') })).elems, 1,
+       '自举 report 后 Reku::Check 仍可用（原包已恢复）';
 }
 
 done-testing;

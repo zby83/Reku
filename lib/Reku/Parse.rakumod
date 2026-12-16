@@ -50,12 +50,57 @@ class Reku::Parsed {
 
     # 独立编译单元（不用 Str.AST —— 那是 EVAL，拒收顶层 use v6.e）。
     sub parse-ast(Str:D $text, Str:D $name --> RakuAST::CompUnit:D) {
+        # 自举：目标文本声明的 unit 包可能已在进程里装载（例如用 Reku::Check
+        # 自己检查 lib/Reku/Check.rakumod）。编译会撞 Redeclaration /
+        # already been exported，且 forget-packages 会把已装载包删掉导致
+        # 后续调用缺符号。先暂存并摘除原包，解析完原样恢复（进程状态不变）。
+        my $declared := unit-package-name($text);
+        my ($saved-parent, $saved-tail, $saved);
+        if $declared.chars {
+            my ($p, $t) = package-parent($declared);
+            if ($p ~~ Stash) && ($p{$t}:exists) {
+                $saved-parent = $p;
+                $saved-tail = $t;
+                $saved = $p{$t};
+                $p{$t}:delete;
+            }
+        }
         # CATCH 在静默的 $*ERR 仍生效时运行，失败信息留到出作用域再报。
         my $ast = try compile-quietly($text);
         my $error = $!;
         forget-packages($_) with $ast;
+        if $saved-parent.defined {
+            $saved-parent{$saved-tail} := $saved;
+        }
         die "无法解析 {$name}:\n" ~ $error.message.indent(4) unless $ast;
         $ast
+    }
+
+    #| 文本声明的 unit 包名（module / class / package）；无则空串。
+    sub unit-package-name(Str:D $text --> Str) {
+        for $text.lines -> $line {
+            if $line ~~ / ^^ \s* 'unit' \s+ [ 'module' | 'class' | 'package' ]
+                            \s+ ( \w+ [\:\: \w+]* ) / {
+                return ~$0;
+            }
+        }
+        ''
+    }
+
+    #| 包名 → (父 Stash, 末段键)；父不存在 → (Nil, Nil)。
+    sub package-parent(Str:D $name) {
+        my @parts = $name.split('::');
+        my $tail = @parts.tail;
+        my $parent;
+        if @parts > 1 {
+            my $parent-name = @parts.head(*-1).join('::');
+            my $s := try { EVAL "{$parent-name}::" };
+            $parent = $s ~~ Stash ?? $s !! Nil;
+        }
+        else {
+            $parent = GLOBAL::;
+        }
+        ($parent, $tail);
     }
 
     sub compile-quietly(Str:D $text --> RakuAST::CompUnit:D) {
