@@ -387,6 +387,15 @@ sub reku-version(--> Str) {
         try { $data = from-json($p.slurp); CATCH { default { Nil } } };
         return ~$data<version> if $data ~~ Hash && $data<version>.defined;
     }
+    # Installed form (site/bin copy; code in the zef/raku-pm store): there is no
+    # META6.json next to the script, so fall back to the distribution metadata.
+    my $dist = try {
+        $*REPO.resolve(
+            CompUnit::DependencySpecification.new(:short-name<Reku>)
+        ).distribution;
+    };
+    my $v := $dist.defined && $dist.meta ~~ Hash ?? $dist.meta<version> !! Nil;
+    return ~$v if $v.defined;
     'unknown'
 }
 

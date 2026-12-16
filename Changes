@@ -1,5 +1,16 @@
 # Changes
 
+## 1.5.1 - 2026-12-16
+
+- **修安装态 `reku version` / `--version` 返回 unknown**：安装后脚本在
+  site/bin，旁边没有 META6.json，旧实现只找 `$*PROGRAM` 相邻文件。
+  补一条回退：`$*REPO.resolve('Reku').distribution.meta<version>`，
+  zef / raku-pm 安装态都能取到；开发态仍以仓库 META6.json 为准。
+- 背景：raku-pm 把包装进 `~/.raku-pm/site`、bin 软链到 rakudo site/bin，
+  裸跑还需要 `RAKULIB=inst#~/.raku-pm/site` 才能解析 `use Reku::*`
+  （那是 raku-pm 的 bin wrapper 问题，另案修）。本版只保证「模块已解析
+  时版本号正确」，不再输出 unknown。
+- 验收：十二套 248 断言全绿（t/07 覆盖开发态 version 子命令）。
 ## 1.5.0 - 2026-12-16
 
 - **修 `Reku::Parse` 解析崩溃（Ratchet 类型对象槽）**：`visit-children` 对
