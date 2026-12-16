@@ -59,7 +59,7 @@ class Reku::Fmt::Source {
         my $is-dup := $error.defined
             && ($error.message.contains('already been exported')
                 || $error.message.contains('duplicate definition of symbol'));
-        unless $ast.defined && $is-dup {
+        unless $is-dup {
             forget-packages($ast) with $ast;
             die "Could not parse $name:\n" ~ $error.message.indent(4)
               unless $ast;
@@ -115,7 +115,7 @@ class Reku::Fmt::Source {
             # 注意续行：Raku 只认行尾运算符，&& 挂行首会「Missing block」。
             if ($node ~~ RakuAST::Package | RakuAST::Class | RakuAST::Module) &&
                 $node.name.defined && $node.scope eq any <our unit> {
-                @names.push: $node.name.canonicalize;
+                @names.push: ($ctx.chars ?? "$ctx\::" !! '') ~ $node.name.canonicalize;
                 $new-ctx = $node.name.canonicalize;
             }
             # our 例程：& 前缀标明是子例程键（stash 里带 sigil）。

@@ -221,7 +221,7 @@ sub forget-packages(RakuAST::CompUnit:D $ast --> Nil) {
         # 续行：Raku 只认行尾运算符，&& 挂行首会 Missing block。
         if ($node ~~ RakuAST::Package | RakuAST::Class | RakuAST::Module) &&
             $node.name.defined && $node.scope eq any <our unit> {
-            @names.push: $node.name.canonicalize;
+            @names.push: ($ctx.chars ?? "$ctx\::" !! '') ~ $node.name.canonicalize;
             $new-ctx = $node.name.canonicalize;
         }
         elsif ($node ~~ RakuAST::Sub | RakuAST::Method | RakuAST::Submethod) &&
@@ -265,7 +265,7 @@ sub forget-names-core(List:D $names --> List) {
         }
         my $inner = $parent{@parts.tail}.WHO;
         my $foreign = $inner.keys.first({
-            $_ ne 'EXPORT' && !.starts-with(any <& $ @ %>) && "$name\\::$_" !(elem) $declared
+            $_ ne 'EXPORT' && !.starts-with(any <& $ @ %>) && "$name\::$_" !(elem) $declared
         });
         # 【第 4 修（Reku 实测）】unit module + `our sub … is export` 的文件
         # 二次解析会撞 "A symbol '&x' has already been exported"。残留点 =

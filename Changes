@@ -1,5 +1,26 @@
 # Changes
 
+## 1.5.2 - 2026-12-16
+
+- **修二次解析撞 "Merging GLOBAL symbols failed"（fire-fly 实测）**：`unit
+  module A::B::C` 的祖先 A::B 被 `use` 加载 + 模块内嵌套 `is export`
+  类/子例程的文件（如 FireFly::SSE::Broker / FireFly::WebSocket::Hub），
+  fmt 每条规则后重解析会撞 ModuleLoader 的
+  "duplicate definition of symbol" / "already been exported"。
+  两处根因：
+  - `forget-packages` 的 `collect` 对嵌套 class/package 只收集裸名
+    （`SSEBroker`），forget-names-core 的 foreign 检查拿不到全名 → 包没
+    被摘掉。修法：嵌套包名补上外层包上下文（`$ctx::` 前缀），
+    `Reku::Fmt::Source` / `Reku::Parse` 两处同修。
+  - `Reku::Parse::forget-names-core` 的 foreign 键拼串 `"$name\\::$_"`
+    双反斜杠会产出字面 `\::`（永不匹配）→ Parse 路径的嵌套类包同样删
+    不掉。修法：改单反斜杠，与 `Reku::Fmt::Source` 对齐。
+  - 顺带修 `parse-ast` 重试门控 `unless $ast.defined && $is-dup`：编译
+    失败时 `$ast` 未定义，forget+retry 永远进不去 → 改为 `unless $is-dup`。
+- 回归：t/12-fmt-reparse（9 断言）——临时祖先模块 + 嵌套导出类/子例程，
+  fmt 与 parse 双路径二次解析、端到端 format 幂等。
+- 验收：十三套 257 断言全绿（t/12 新增 9）。
+
 ## 1.5.1 - 2026-12-16
 
 - **修安装态 `reku version` / `--version` 返回 unknown**：安装后脚本在

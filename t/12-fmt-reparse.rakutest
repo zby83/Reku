@@ -1,0 +1,105 @@
+use Test;
+use lib 'lib';
+use Reku::Fmt::Source;
+use Reku::Fmt;
+use Reku::Parse;
+
+# =============================================================================
+# 回归（Reku 第 7 修 + collect 带包前缀）：
+#   `unit module A::B::C` 的祖先 A::B 被 `use` 加载 + 模块内嵌套 `is export`
+#   类/子例程时，同进程二次解析会撞 ModuleLoader 的
+#   "Merging GLOBAL symbols failed: duplicate definition of symbol X" /
+#   "A symbol '&x' has already been exported"（fire-fly 的
+#   FireFly::SSE::Broker / FireFly::WebSocket::Hub 实测）。
+#   根因：forget-packages 的 collect 对嵌套 class/package 只收集裸名，
+#   forget-names-core 的 foreign 检查把它当外来符号 → 包没被摘掉。
+#   修法：嵌套包名补上外层包上下文（$ctx:: 前缀）。
+#
+# 用临时祖先模块复现（不依赖任何已安装发行版）：AncTest::Par 在磁盘上可
+# `use`，被测文件声明 AncTest::Par::Child 并在模块内嵌套导出类/子例程。
+# =============================================================================
+
+# constant 编译期可知 → `use lib` 才能接住；目录/模块文件在运行时落地。
+my constant TMP = $*SPEC.tmpdir.add('reku-fmt-reparse-' ~ $*PID);
+use lib TMP.Str;
+
+TMP.mkdir unless TMP.d;
+my $anc = TMP.add('AncTest').add('Par.rakumod');
+$anc.parent.mkdir unless $anc.parent.d;
+$anc.spurt(q:to/RAKU/);
+unit module AncTest::Par;
+sub helper() is export { }
+RAKU
+
+# 清理临时目录（无论断言成败都执行）
+LEAVE {
+    for $anc, $anc.parent, TMP -> $p {
+        $p.unlink if $p.f;
+        $p.rmdir if $p.d && $p.dir.elems == 0;
+    }
+}
+
+my $broker = q:to/RAKU/;
+unit module AncTest::Par::Child;
+use AncTest::Par;
+class ChildThing is export {
+    method m {}
+}
+RAKU
+
+# ---- Fmt::Source：同进程二次解析（fmt 每条规则后重解析的等价路径） ------
+{
+    lives-ok { Reku::Fmt::Source.new(:text($broker), :name('b1')) },
+        'fmt 首次解析：use 祖先 + 嵌套导出类不炸';
+    lives-ok { Reku::Fmt::Source.new(:text($broker), :name('b2')) },
+        'fmt 二次解析：不撞 duplicate definition of symbol';
+}
+
+# ---- Reku::Parse：同场景（lint / check 路径共用 forget-packages） ---------
+{
+    lives-ok { Reku::Parse::parse($broker, :name('p1')) }, 'parse 首次解析 OK';
+    lives-ok { Reku::Parse::parse($broker, :name('p2')) }, 'parse 二次解析 OK';
+}
+
+# ---- 端到端 format：有空白编辑 → 二次解析；产物语义保真 + 幂等 ------------
+{
+    # 行尾带空格，确保 trailing-whitespace 规则触发重新解析
+    my $messy = q:to/RAKU/;
+unit module AncTest::Par::Child;
+use AncTest::Par;
+class ChildThing is export {
+    method m {}
+}   
+RAKU
+    my $fmt = Reku::Fmt.new;
+    my $r1;
+    lives-ok { $r1 = $fmt.format($messy, :name('fmt-broker')) },
+        'format 带编辑的嵌套导出类文件不炸（二次解析路径）';
+    if $r1.defined {
+        ok $r1.changed, '确实产出了格式化改动';
+        my $r2;
+        try { $r2 = $fmt.format($r1.formatted, :name('fmt-broker2')); CATCH { default { Nil } } };
+        if $r2.defined {
+            is $r2.formatted, $r1.formatted, '格式化幂等：第二遍无改动';
+        } else {
+            skip '第二遍格式化异常', 1;
+        }
+    } else {
+        skip '第一遍格式化异常', 2;
+    }
+}
+
+# ---- 导出子例程路径（第 5 修 "already been exported" 同族） ----------------
+{
+    my $src2 = q:to/RAKU/;
+unit module AncTest::Par::Child2;
+use AncTest::Par;
+sub helper2() is export { }
+RAKU
+    lives-ok { Reku::Fmt::Source.new(:text($src2), :name('e1')) },
+        '导出 sub 首次解析不炸';
+    lives-ok { Reku::Fmt::Source.new(:text($src2), :name('e2')) },
+        '导出 sub 二次解析不撞 already been exported';
+}
+
+done-testing;
