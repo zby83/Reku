@@ -4,6 +4,9 @@
   "authors": [
     "skyter10086"
   ],
+  "bin": [
+    "bin/reku.raku"
+  ],
   "depends": {
     "runtime": {
       "requires": [
@@ -32,8 +35,20 @@
     "Reku::Suppress": "lib/Reku/Suppress.rakumod"
   },
   "raku": "6.d",
+  "source-url": "https://gitee.com/skyter10086/reku.git",
+  "support": {
+    "issues": "https://gitee.com/skyter10086/reku/issues",
+    "source": "https://gitee.com/skyter10086/reku.git"
+  },
+  "tags": [
+    "static-analysis",
+    "type-checker",
+    "formatter",
+    "linter",
+    "cli"
+  ],
   "test-depends": [
     "Test"
   ],
-  "version": "1.3.2"
+  "version": "1.3.3"
 }

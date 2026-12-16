@@ -1,5 +1,12 @@
 # Changes
 
+## 1.3.3 - 2026-12-15
+
+- **META6 元数据补齐**（对齐 raku-pm 惯例）：显式 `"bin": ["bin/reku.raku"]`
+  （此前靠 zef 约定优于配置装出 bin 脚本）+ `source-url` / `support`
+  （issues/source，zef 生态发现性）+ `tags`（static-analysis/type-checker/
+  formatter/linter/cli）。
+
 ## 1.3.2 - 2026-12-15
 
 - **测试目录弃用告警清零**（zef 安装期 Testing 暴露）：t/05-cli 补
