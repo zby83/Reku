@@ -187,6 +187,10 @@
   用 `\{ \}` 或 q:to）；`[ %(...) ]` 会把 Hash 摊成多元素（要
   `[ (%(...),) ]`）；本版 Rakudo 的 `Proc::Async.new(..., :cwd(...))`
   不生效（子进程仍跟父进程 cwd，实测）。
+- **已发版 zef（2026-12-16）**：`raku-pm check Reku` 0 错误 → `dist` →
+  `publish Reku --to=<temp reku-repo>` 本地闭环 + `install Reku --version=1.4.0`
+  门禁通过（12 个测试文件）→ `publish Reku --remote` 成功（success true）；
+  `360.zef.pm` 索引可查 `Reku:ver<1.4.0>:auth<zef:skyter10086>`（16 provides）。
 - 未做：mode 分支敏感分析（v1 mode 仅回显）；reach 无持久缓存。
 
 ## 环境（Windows + MSYS bash）
