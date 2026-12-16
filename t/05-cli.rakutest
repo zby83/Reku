@@ -1,5 +1,6 @@
 use Test;
 use lib 'lib';
+use JSON::Fast;
 use Reku::Check;
 use Reku::Stubs;
 
