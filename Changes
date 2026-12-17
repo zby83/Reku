@@ -1,5 +1,24 @@
 # Changes
 
+## 1.5.5 - 2026-12-17
+
+- **子进程 -I 带项目 lib（fmt / lint / types）**：此前只有 reach 带项目
+  `lib`，干净 CI 环境里项目模块未安装时被解析文件的 `use X` 会 parse-error
+  （Rakuish `REPL::Continuation` 实测）；三处子进程命令补 `-I <root>/lib`。
+  t/07 补 3 条 e2e 断言（项目 lib 未安装也能解析 fmt/lint/types）。
+- **类型检查/方法面误报修正（Rakuish 语料）**：
+  - E-RET 嵌套 sub 取区间最小的内层 Sub（此前取首个父 Sub）；
+  - E-RET 箭头闭包（`-> ... --> T { return … }`）视为独立返回边界；
+  - E-RET 逗号多值 return（`return False, $rel`）放行（不再只取首项）；
+  - `has %.meta` 等非 `$.` 属性生成的 accessor 进已知方法面；
+  - 位置实参匹配跳过具名参数（`sub f($a, *@args, :$cwd)` 的第 3 参不误报）；
+  - multi 候选位置参数不足时不误报 E-ARG；
+  - `use X::Kernel` 导出的短名遮蔽 CORE 类型（Rakuish::Kernel → Kernel）
+    时不以 CORE `.can` 判死刑；
+  - `Int` 赋给 `UInt` / native `uint*` 按值域运行时检查放行。
+  t/03 补 6 条断言；t/07 加 Shadow::Kernel 验证导入别名遮蔽。
+- 验收：十三套 285 断言全绿（t/03 51、t/07 23）。
+
 ## 1.5.4 - 2026-12-16
 
 - **修 `reku types` 自举（扫描 Reku 自身 3 文件解析失败 + E-METHOD 误报）**：

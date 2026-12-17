@@ -171,8 +171,12 @@ our sub scan(
     # 第二趟：未命中的文件走子进程（每文件一个子进程，波次并行）。
     # REKU_LEVEL 由父进程设给子进程（驱动读取）
     %*ENV<REKU_LEVEL> = $level;
-    my @pre = $SOURCE-DIR.add('Reku/Check.rakumod').e
-        ?? ('-I' ~ $SOURCE-DIR.Str) !! ();
+    # 子进程 -I：Reku 自己的 lib（开发态）+ 项目 lib（被解析文件的 use X
+    # 能静态解析；否则干净 CI 环境里项目模块未安装会 parse-error）。
+    my $proj-lib := $root.add('lib');
+    my @pre = (|($SOURCE-DIR.add('Reku/Check.rakumod').e
+                ?? ('-I' ~ $SOURCE-DIR.Str) !! ()),
+               |($proj-lib.d ?? ('-I' ~ $proj-lib.absolute.Str) !! ()));
     my $exec := $*EXECUTABLE.Str;
 
     for @todo.batch($jobs) -> @wave {

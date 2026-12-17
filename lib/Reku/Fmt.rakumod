@@ -229,19 +229,33 @@ method fmt(FmtTarget $path, Bool :$quiet = False, Int :$jobs = 8,
            Int :$indent = 4, Int :$width = 80,
            Bool :$staged = False --> Hash) {
     my @files;
+    my IO::Path $root;
     if $path ~~ Positional {
         @files = $path.map(*.absolute.IO).list;
+        $root = @files.elems ?? @files[0].parent !! $*CWD.IO;
+        # 单文件路径：向上找带 lib/ 的项目根（否则项目模块解析不到）
+        for ^8 {
+            last if $root.add('lib').d;
+            my $up = $root.parent;
+            last if $up.defined && $up eq $root;
+            $root = $up // $root;
+        }
     }
     else {
-        my $root := $path.absolute.IO;
+        $root = $path.absolute.IO;
         die "路径不存在：{$root}" unless $root.e;
         @files = $root.d ?? Reku::SourceFiles.discover($root) !! ($root,);
         # --staged：只处理 git 暂存区里的源文件（预提交钩子用）。
         @files = staged-files($root) if $staged && $root.d;
+        $root = $root.parent unless $root.d;
     }
     $jobs = 8 unless $jobs > 0;          # 防御：batch(0) 会崩
-    my @pre = $SOURCE-DIR.add('Reku/Fmt.rakumod').e
-            ?? ('-I' ~ $SOURCE-DIR.Str) !! ();
+    # 子进程 -I：Reku 自己的 lib（开发态）+ 项目 lib（被解析文件的 use X
+    # 能静态解析；否则干净 CI 环境里项目模块未安装会 parse-error）。
+    my $proj-lib := $root.add('lib');
+    my @pre = (|($SOURCE-DIR.add('Reku/Fmt.rakumod').e
+                ?? ('-I' ~ $SOURCE-DIR.Str) !! ()),
+               |($proj-lib.d ?? ('-I' ~ $proj-lib.absolute.Str) !! ()));
     my $exec := $*EXECUTABLE.Str;
 
     my @results;

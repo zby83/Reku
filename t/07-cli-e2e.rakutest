@@ -87,4 +87,53 @@ sub run-cli(*@args --> Hash) {
     like %bad<out>, /'✗ 不通过'/, 'check 不通过输出 ✗ 不通过';
 }
 
+# ---- 子进程 -I 项目 lib：干净环境（项目模块未安装）也能解析 use 本地模块 ----
+{
+    my $dir = $root.add('t').add('tmp-e2e-projlib');
+    my &clean = sub ($p) {
+        return unless $p.e;
+        if $p.d {
+            for $p.dir -> $c { clean($c) }
+            $p.rmdir;
+        } else {
+            $p.unlink;
+        }
+    };
+    $dir.add('lib/Proj').mkdir;
+    $dir.add('lib/Shadow').mkdir;
+    LEAVE { clean($dir) }
+    spurt $dir.add('lib/Proj/Dep.rakumod'), q:to/RAKU/;
+unit module Proj::Dep;
+our sub f(--> Int) { 42 }
+RAKU
+    spurt $dir.add('lib/Proj/Main.rakumod'), q:to/RAKU/;
+unit module Proj::Main;
+use Proj::Dep;
+our sub g(--> Int) { Proj::Dep::f() }
+RAKU
+    spurt $dir.add('lib/Shadow/Kernel.rakumod'), q:to/RAKU/;
+unit module Shadow::Kernel;
+class Kernel is export {
+    method foo(--> Int) { 1 }
+}
+RAKU
+    spurt $dir.add('lib/Shadow/UseKernel.rakumod'), q:to/RAKU/;
+unit module Shadow::UseKernel;
+use Shadow::Kernel;
+sub use-kernel() {
+    my $k = Kernel.new;
+    $k.foo;
+}
+RAKU
+
+    my %f = run-cli('fmt', $dir.Str, '--check', '--quiet');
+    is %f<exitcode>, 0, '子进程带项目 lib：fmt --check 解析本地 use 模块';
+
+    my %l = run-cli('lint', $dir.Str, '--quiet');
+    is %l<exitcode>, 0, '子进程带项目 lib：lint 解析本地 use 模块';
+
+    my %t = run-cli('types', $dir.Str, '--no-cache', '--quiet');
+    is %t<exitcode>, 0, '子进程带项目 lib：types 解析本地 use 模块';
+}
+
 done-testing;

@@ -164,6 +164,9 @@ class Reku::Types::T {
         # 把 int/num/str 归一到 Int/Num/Str 再比，否则误报（违反宁漏勿误）
         $vname = %native-to-box{$vname} // $vname;
         $tname = %native-to-box{$tname} // $tname;
+        # UInt 是 Int 的非负子集：字面量/算式是 Int:D 时不追值域，按可能满足
+        # 放行（否则 my UInt $v = 0、my uint64 $h = … 全误报；运行时自会查）
+        return True if $vname eq 'Int' && $tname eq 'UInt';
         # 泛型实参（Array[Int] vs Array[Str]）：目标有参数 → 值侧也必须有参数
         # 且逐位 accepts（不变式，宁严——Array 是可写容器，协变会放跑
         # push 污染）；任一侧参数未知（空）→ 放行（宁漏勿误）。
@@ -241,6 +244,8 @@ class Reku::Types::SubSym {
     has Bool:D $.is-public = False;
     #| 参数名按序（W-STRICT 消息指认用；无名参数 Nil）。
     has @.param-names;
+    #| 参数是否具名（Bool 按序；E-ARG 位置实参匹配时跳过具名参数）。
+    has @.param-named;
 }
 
 #| 本文件符号表：变量 + 例程 + subset 表 + class 名（no-method 已知域）。
@@ -456,6 +461,7 @@ class Reku::Types::Infer {
         my $sig = $s.signature;
         my @ptypes;
         my @pnames;
+        my @pnamed;
         for ($sig.parameters // ()) -> $param {
             # 无标注参数的 type 是 Type::Setting("Any")——视为未标注
             my $t = $param.type ~~ RakuAST::Type::Setting
@@ -463,6 +469,9 @@ class Reku::Types::Infer {
             @ptypes.push($t);
             my $pname = try $param.target.name;
             @pnames.push($pname // Nil);
+            my $is-named = False;
+            try { $is-named = so $param.named; CATCH { default { Nil } } };
+            @pnamed.push($is-named);
             # 参数有标注 → reveal（参数即类型岛入口）
             if $t.defined && !$t.is-unknown && $pname.defined {
                 self!reveal($param, $pname, 'param', $t);
@@ -493,7 +502,7 @@ class Reku::Types::Infer {
         my $key := (($s ~~ RakuAST::Method ?? '.' !! '&') ~ $name);
         $!symbols.subs.push: Reku::Types::SubSym.new(
           :name($key), :$line, :param-types(@ptypes.List),
-          :param-names(@pnames.List),
+          :param-names(@pnames.List), :param-named(@pnamed.List),
           :return-type($ret // Nil), :$is-public);
     }
 
@@ -571,12 +580,16 @@ class Reku::Types::Infer {
             }
             # 带括号表达式/单元素列表：取首子节点推断
             when RakuAST::ApplyListInfix {
-                my $first;
+                # 多项列表（`return False, $rel` / `(a, b)`）→ 类型未知放行；
+                # 只对单元素括号表达式取首节点推断（此前误把逗号列表当首项，
+                # 导致 return 多值被误判 E-RET，Rakuish Search 实测）。
+                my @elems;
                 $node.visit-children(-> $c {
-                    if !$first.defined && $c ~~ RakuAST::Node
-                        && $c !~~ RakuAST::Infix { $first = $c }
+                    @elems.push($c) if $c ~~ RakuAST::Node
+                                        && $c !~~ RakuAST::Infix;
                 });
-                self!infer-expr($first)
+                return Reku::Types::T.unknown if @elems.elems != 1;
+                self!infer-expr(@elems[0]);
             }
             # 方法调用：.new 返回接收者类型（operand 必是类型引用——非类型
             # 的 .new 编译器已拦，安全）；其余方法调用 v1 不追结果类型。

@@ -159,13 +159,16 @@ class Reku::Check::Checker {
 
     # return 节点 → 所属例程（向上找最近的 Sub 祖先——用 origin 行号对齐）
     method !check-return-in-context(RakuAST::Call::Name $n, %ret-of --> Nil) {
-        # return 的值表达式 = ArgList 首子节点
+        # return 的值表达式 = ArgList 子节点；多值返回（return a, b）无法用单值
+        # 类型比对，放行（Rakuish Search return False, $rel 实测误报）。
         my $args := $n.args;
         return unless $args.defined;
-        my $first;
+        my @arg-nodes;
         $args.visit-children(-> $c {
-            if !$first.defined && $c ~~ RakuAST::Node { $first = $c }
+            @arg-nodes.push($c) if $c ~~ RakuAST::Node;
         });
+        return unless @arg-nodes.elems == 1;
+        my $first = @arg-nodes[0];
         return unless $first.defined;
         my $rt = $!infer.infer-expr-public($first);
         return unless $rt.defined;
@@ -175,17 +178,35 @@ class Reku::Check::Checker {
         return unless $n-origin.defined && $n-origin.from.defined;
         my $ret-pos = $n-origin.from;
         my $sub-name;
+        my $best-span;
+        my $best-closure = False;
         for $!parsed.nodes -> $sn {
-            next unless $sn ~~ RakuAST::Sub;
+            next unless $sn ~~ RakuAST::Sub | RakuAST::PointyBlock;
             my $so = $sn.origin;
             next unless $so.defined && $so.from.defined;
             if $so.from <= $ret-pos < $so.to {
+                # 取区间最小的（最近/最内层例程）——嵌套 sub 时父 Sub 也在
+                # 区间内，首个命中会张冠李戴（Rakuish CLI page-result 实测）。
+                my $span = $so.to - $so.from;
+                next if $best-span.defined && $span >= $best-span;
+                if $sn ~~ RakuAST::PointyBlock {
+                    # 箭头闭包（`-> ... --> Buf { return … }`）是独立返回边界，
+                    # 不能归到外层 Sub（Rakuish Arrow ipc-column-kinds-file 误报）
+                    $best-closure = True;
+                    $sub-name = Nil;
+                    $best-span = $span;
+                    next;
+                }
+                $best-closure = False;
                 my $name;
                 try { $name = $sn.name.canonicalize; CATCH { default { Nil } } };
-                $sub-name = $name if $name.defined;
-                last;
+                if $name.defined {
+                    $sub-name = $name;
+                    $best-span = $span;
+                }
             }
         }
+        return if $best-closure;
         return unless $sub-name.defined;
         my $declared := %ret-of{"&$sub-name"} // %ret-of{$sub-name};
         return unless $declared.defined;
@@ -201,9 +222,12 @@ class Reku::Check::Checker {
     method !check-args(--> Nil) {
         # 本文件例程签名：multi 组 → 每个成员一个候选（此前 tail 只留最后一个
         # 候选，multi 调用必误报——Duckula plan-query 实测）。
-        my %local-cands;   # "&f" => List of %(params => List-of-T)
+        my %local-cands;   # "&f" => List of %(params => List-of-T, named => List-of-Bool)
         for @($!infer.symbols.subs) -> $s {
-            %local-cands{$s.name}.push: %( params => $s.param-types.List );
+            %local-cands{$s.name}.push: %(
+                params => $s.param-types.List,
+                named  => $s.param-named.List,
+            );
         }
         # 跨文件：stubs 的公开签名（multi 组 → 候选集；类型名字符串 → T）
         my %stub-cands;
@@ -267,8 +291,16 @@ class Reku::Check::Checker {
                         my $all-judged = True;
                         for @cands -> %cand {
                             my @cand-params = %cand<params>.List;
-                            last if $i >= @cand-params.elems;
-                            my $pt = @cand-params[$i];
+                            my @cand-named = @(%cand<named> // ());
+                            # 位置实参只对照位置参数（跳过具名参数）
+                            my @pos-idx = (^@cand-params.elems).grep(
+                                { !(@cand-named[$_] // False) });
+                            if $i >= @pos-idx.elems {
+                                # 候选没有第 i+1 个位置参数 → 不因此定罪
+                                $all-judged = False;
+                                last;
+                            }
+                            my $pt = @cand-params[@pos-idx[$i]];
                             unless $pt.defined {
                                 $all-judged = False;      # 某候选该位无标注 → 放行
                                 last;
@@ -284,8 +316,11 @@ class Reku::Check::Checker {
                         }
                     } else {
                         my @ptypes = @cands[0]<params>.List;
-                        last if $i >= @ptypes.elems;
-                        my $pt = @ptypes[$i];
+                        my @named = @(@cands[0]<named> // ());
+                        my @pos-idx = (^@ptypes.elems).grep(
+                            { !(@named[$_] // False) });
+                        last if $i >= @pos-idx.elems;
+                        my $pt = @ptypes[@pos-idx[$i]];
                         next unless $pt.defined;              # 参数无标注 → 跳过
                         my $ok = $at.accepts($pt, $!infer.symbols.subsets);
                         unless $ok {
@@ -321,12 +356,12 @@ class Reku::Check::Checker {
         }
         # has 属性的生成 accessor（`.nullable` 等——不是 RakuAST::Method
         # 节点，收不进 SubSym；Dtype 实测 .nullable 报漏）。VarDeclaration
-        # 的 name 形态是 "$.nullable"——substr(1) 即 ".nullable"。
+        # 的 name 形态是 "$.nullable" / "%.meta"——substr(1) 即 ".name"。
         for @($!infer.symbols.vars) -> $v {
             next unless $v.scope eq 'has';
             my $vn := $v.name;
             %known-meth{$vn.substr(1)} = True
-              if $vn.starts-with('$.');
+              if $vn.chars > 1 && $vn.substr(1).starts-with('.');
         }
         for @($!infer.symbols.classes) -> $c {
             %known-class{$c} = True;
@@ -337,13 +372,26 @@ class Reku::Check::Checker {
                 %known-meth{$s.name} = True if $s.name.starts-with('.');
             }
         }
+        # `use X::Name` 导出的短名可能遮蔽 CORE 类型（如 use Rakuish::Kernel
+        # 导出 Kernel，EVAL 'Kernel' 却命中内建 Kernel）→ 这些名字的 CORE
+        # 方法面不可信，放行。
+        my %imported-basename;
+        for $!parsed.nodes -> $n {
+            next unless $n ~~ RakuAST::Statement::Use;
+            my $mn;
+            try { $mn = $n.module-name.canonicalize; CATCH { default { Nil } } };
+            %imported-basename{$mn.split('::').tail} = True
+              if $mn.defined && $mn.chars;
+        }
         my %seen;
         self!walk-methods($!parsed.ast, %seen,
-                          %known-meth, %known-class, %known-module);
+                          %known-meth, %known-class, %known-module,
+                          %imported-basename);
     }
 
     method !walk-methods(RakuAST::Node:D $n, %seen,
-                         %known-meth, %known-class, %known-module --> Nil) {
+                         %known-meth, %known-class, %known-module,
+                         %imported-basename --> Nil) {
         return if %seen{$n.WHICH}++;
         # 测试文件（.t/.rakutest/xt）的 mock/stub/role 模式天然跨文件
         #（`class Matcher does SomeRole {}` 空壳 + 方法由别处 role 混入，
@@ -373,8 +421,13 @@ class Reku::Check::Checker {
                             if $auth.defined {
                                 # ② CORE 类型：.can 权威
                                 unless $auth {
-                                    self!diag('E-METHOD', $n,
-                                      "类型 {$tname} 上无方法 .{$mname}（no-method）");
+                                    # 同名导入别名遮蔽 CORE 时名称不可信 → 放行
+                                    my $shadowed = (! $tname.contains('::'))
+                                        && (%imported-basename{$tname}:exists);
+                                    unless $shadowed {
+                                        self!diag('E-METHOD', $n,
+                                          "类型 {$tname} 上无方法 .{$mname}（no-method）");
+                                    }
                                 }
                             } else {
                                 #（:exists 不能跟 ||——adverb 吃中缀，分步判）
@@ -405,7 +458,8 @@ class Reku::Check::Checker {
             }
         }
         $n.visit-children(-> $c {
-            self!walk-methods($c, %seen, %known-meth, %known-class, %known-module)
+            self!walk-methods($c, %seen, %known-meth, %known-class,
+                              %known-module, %imported-basename)
               if $c.defined && $c ~~ RakuAST::Node
         }) if $n.^find_method('visit-children');
     }

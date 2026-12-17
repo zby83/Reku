@@ -642,7 +642,12 @@ method lint(IO::Path $root, Bool :$quiet = False, Int :$jobs = 8,
     else {
         @files = discover($dir);
     }
-    my @pre = $SOURCE-DIR.add('Reku/Lint.rakumod').e ?? ('-I' ~ $SOURCE-DIR.Str) !! ();
+    # 子进程 -I：Reku 自己的 lib（开发态）+ 项目 lib（被解析文件的 use X
+    # 能静态解析；否则干净 CI 环境里项目模块未安装会 parse-error）。
+    my $proj-lib := $dir.absolute.IO.add('lib');
+    my @pre = (|($SOURCE-DIR.add('Reku/Lint.rakumod').e
+                ?? ('-I' ~ $SOURCE-DIR.Str) !! ()),
+               |($proj-lib.d ?? ('-I' ~ $proj-lib.absolute.Str) !! ()));
     my $exec := $*EXECUTABLE.Str;
 
     my @findings;

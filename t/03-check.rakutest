@@ -31,6 +31,15 @@ use Reku::Check;
     }
     ok $blown, '对拍：returns Int + return "s" 运行时真炸';
 }
+
+# 回归（Rakuish CLI 实测）：嵌套 sub 里的 return 归属最近的内层 Sub，不是父 Sub
+{
+    my @r = Reku::Check::report(
+        "sub outer() \{\n    sub inner() returns Int \{ return \"s\"; \}\n\}\n"
+    ).List;
+    is +@r, 1, '嵌套 sub：内层 return 归属内层（9a）';
+    ok @r[0].contains('&inner'), '嵌套 sub：E-RET 指认内层 &inner 而非父 &outer';
+}
 # 阴性：returns Int + return 1 不报
 {
     my @r = Reku::Check::report("sub g() returns Int \{ return 1; \}\n").List;
@@ -295,6 +304,80 @@ SRC
     my @after = Reku::Check::report("my Int \$x = 0;\n\$x = \"s\";\n").List;
     is (@after.grep({ .contains('E-ASSIGN') })).elems, 1,
        '自举 report 后 Reku::Check 仍可用（原包已恢复）';
+}
+
+# ---- 回归（Rakuish 语料）：类型检查误报修正 --------------------------------
+{
+    my $src = q:to/SRC/;
+sub f() {
+    my UInt $v = 0;
+    my uint64 $h = 1469598103934665603;
+    $v = 1;
+}
+SRC
+    my @r = Reku::Check::report($src).List;
+    is (@r.grep({ .contains('E-ASSIGN') })).elems, 0,
+       'Int 赋给 UInt / native uint 不误报 E-ASSIGN（值域运行时查）';
+}
+{
+    my $src = q:to/SRC/;
+sub file-match(Str $x --> List) {
+    return False, $x;
+}
+SRC
+    my @r = Reku::Check::report($src).List;
+    is (@r.grep({ .contains('E-RET') })).elems, 0,
+       '逗号多值 return 不误报 E-RET';
+}
+{
+    my $src = q:to/SRC/;
+sub outer(--> List) {
+    my $x;
+    my &range = -> Int $pos --> Buf {
+        return Buf.new;
+    };
+    return $x, $x;
+}
+SRC
+    my @r = Reku::Check::report($src).List;
+    is (@r.grep({ .contains('E-RET') })).elems, 0,
+       '箭头闭包内 return 归属闭包边界，不误报外层 Sub E-RET';
+}
+{
+    my $src = q:to/SRC/;
+class Bundle {
+    has %.meta;
+}
+sub b(Bundle $b) {
+    $b.meta<x> = 1;
+}
+SRC
+    my @r = Reku::Check::report($src).List;
+    is (@r.grep({ .contains('E-METHOD') })).elems, 0,
+       'has %.meta 生成的 .meta accessor 被识别（非 $. 属性）';
+}
+{
+    my $src = q:to/SRC/;
+sub run(Str $stdin, *@args, IO::Path :$cwd --> Hash) { 1 }
+run('', '-e', 'say 1');
+SRC
+    my @r = Reku::Check::report($src).List;
+    is (@r.grep({ .contains('E-ARG') })).elems, 0,
+       '位置实参匹配跳过具名参数（*@args 吸余参）';
+}
+{
+    my $src = q:to/SRC/;
+sub outer1() {
+    my sub block(Str $s) { $s }
+}
+sub outer2() {
+    my sub block(Str $title, @names --> Str) { $title }
+    block('t', @[<a b>]);
+}
+SRC
+    my @r = Reku::Check::report($src).List;
+    is (@r.grep({ .contains('E-ARG') })).elems, 0,
+       '同名候选位置参数不足时不误报 E-ARG';
 }
 
 done-testing;
