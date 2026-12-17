@@ -175,11 +175,11 @@ sub cmd-fmt(%o --> Int) {
                 files   => $r<files>.Int,
                 changed => $r<changed>.Int,
                 results => @($r<results>).map(-> $x {
-                    %( path      => $x<path>.absolute.Str,
-                       formatted => ($x<formatted> // '').Str,
-                       changed   => ?$x<changed>,
-                       error     => $x<error>.defined ?? $x<error>.Str !! Nil )
-                }).List,
+                %( path      => $x<path>.absolute.Str,
+                   formatted => ($x<formatted> // '').Str,
+                   changed   => ?$x<changed>,
+                   error     => $x<error>.defined ?? $x<error>.Str !! Nil )
+            }).List,
             );
             say to-json(%out, :sorted-keys);
         }
@@ -399,8 +399,8 @@ sub cmd-check(%o --> Int) {
             lint       => $lr,
             fmt        => %( ok => ?$fr<ok>, files => $fr<files>.Int, changed => $fr<changed>.Int,
                              errors => @fmt-errors.map(-> $e {
-                                 %( path => $e<path>.absolute.Str, error => $e<error>.Str )
-                             }).List ),
+            %( path => $e<path>.absolute.Str, error => $e<error>.Str )
+        }).List ),
         );
         say to-json(%out, :sorted-keys);
     }
