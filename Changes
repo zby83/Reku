@@ -1,5 +1,18 @@
 # Changes
 
+## 1.6.0 - 2026-12-17
+
+- **CLI/JSON 契约固化（RakuPM 工具链整合 T0.2）**：
+  - 新增 `reku files [目录] [--json]`：与 lint/fmt 共用 `Reku::SourceFiles` 口径，
+    `--json` 返回 `{ok, root, count, files:[相对路径/正斜杠]}`，供 RakuPM 替换重复的
+    `SourceFiles` 实现。
+  - `reku lint --json` 输出 `{ok, files, findings:[{rule,file,line,col,msg}], baselined, ...}`。
+  - `reku fmt --json` 输出 `{ok, files, changed, results:[{path,formatted,changed,error}]}`；
+    JSON 模式不向 stdout 打印源码或人类可读提示。
+  - `reku check --json` 输出 `{ok, hard_lint, fmt_changed, fmt_errors, lint, fmt}`。
+  - `reku reach --json` 契约保持不变（schema/entrypoint/mode/reachable_modules/
+    unreachable_modules/confidence/unresolved/content_digest）。
+- 新增 `t/13-contracts.rakutest`（17 断言）；现有十二套回归保持。
 ## 1.5.6 - 2026-12-17
 
 - **`our constant` 纳入声明收集**：包内 `our constant` 在 WHO 里是无 sigil

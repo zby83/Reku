@@ -36,8 +36,10 @@ sub usage(--> Nil) {
                           --no-cache 绕过增量缓存，全量重算）
       reach <入口文件> [目录]  静态可达集清单（入口 → use/require 闭包；
                           --mode=eval / --json / --out=FILE；Precache M6 用）
+      files [目录]        列出源文件（与 lint/fmt 同一发现口径；--json 机器可读）
 
     常用选项：
+      --json              机器可读 JSON 输出（lint / fmt / check / files / reach）
       --quiet             静默（只看退出码）
       --jobs=N            波次并行数（默认 8）
       --severity=LEVEL    最低显示级别：error / warning / info（默认 info）
@@ -163,22 +165,44 @@ sub silently(&body) {
 #| --write 就地落盘。目录 + --check 才有意义。
 sub cmd-fmt(%o --> Int) {
     my $fmt = Reku::Fmt.new;
-    my $r = $fmt.fmt(%o<dir>.IO, :quiet(%o<quiet>), :jobs(%o<jobs>),
+    my Bool $as-json = ?%o<json>;
+    my $r = $fmt.fmt(%o<dir>.IO, :quiet(%o<quiet> || $as-json), :jobs(%o<jobs>),
                      :staged(%o<staged>), :indent(%o<indent>), :width(%o<width>));
-    for @($r<results>).grep({ .<error>.defined }) -> $e {
-        say "fmt {$e<path>.absolute}: {$e<error>}";
+    my &emit = -> Int $code {
+        if $as-json {
+            my %out = %(
+                ok      => ?$r<ok>,
+                files   => $r<files>.Int,
+                changed => $r<changed>.Int,
+                results => @($r<results>).map(-> $x {
+                    %( path      => $x<path>.absolute.Str,
+                       formatted => ($x<formatted> // '').Str,
+                       changed   => ?$x<changed>,
+                       error     => $x<error>.defined ?? $x<error>.Str !! Nil )
+                }).List,
+            );
+            say to-json(%out, :sorted-keys);
+        }
+        $code
+    };
+    unless $as-json {
+        for @($r<results>).grep({ .<error>.defined }) -> $e {
+            say "fmt {$e<path>.absolute}: {$e<error>}";
+        }
     }
     if %o<check> {
         my @changed = @($r<results>).grep({ .<changed> && !.<error>.defined });
-        if @changed {
-            say "  会改动 {+@changed} / {$r<files>} 个文件：" unless %o<quiet>;
-            for @changed -> $c { say "    ~ {$c<path>.absolute}" unless %o<quiet>; }
-        } else {
-            say "  已是格式化状态（{$r<files>} 个文件）" unless %o<quiet>;
+        if !$as-json {
+            if @changed {
+                say "  会改动 {+@changed} / {$r<files>} 个文件：" unless %o<quiet>;
+                for @changed -> $c { say "    ~ {$c<path>.absolute}" unless %o<quiet>; }
+            } else {
+                say "  已是格式化状态（{$r<files>} 个文件）" unless %o<quiet>;
+            }
         }
         # --lenient：无法 parse 的文件不阻断（已知 unit module 二次 parse
         # 局限；真语法错误由 lint --staged 硬把关）——pre-commit 钩子用。
-        return (@changed || (!$r<ok> && !%o<lenient>)) ?? 1 !! 0;
+        return emit((@changed || (!$r<ok> && !%o<lenient>)) ?? 1 !! 0);
     }
     if %o<write> {
         my $n = 0;
@@ -186,28 +210,58 @@ sub cmd-fmt(%o --> Int) {
             $c<path>.spurt($c<formatted>, :enc('utf8'));
             $n++;
         }
-        say "已格式化 {$n} / {$r<files>} 个文件" unless %o<quiet>;
-        return $r<ok> ?? 0 !! 1;
+        say "已格式化 {$n} / {$r<files>} 个文件" unless %o<quiet> || $as-json;
+        return emit($r<ok> ?? 0 !! 1);
     }
     # 默认 stdout：仅单文件
     if %o<dir>.IO.d {
+        if $as-json {
+            my %out = %( ok => False, error => '目录请用 --check（预览改动）或 --write（就地落盘）', files => 0, changed => 0, results => [] );
+            say to-json(%out, :sorted-keys);
+            return 2;
+        }
         say "目录请用 --check（预览改动）或 --write（就地落盘）";
         return 2;
     }
     my $one = $r<results>[0];
-    return 1 if $one<error>.defined;
-    print $one<formatted>;
-    0
+    return emit(1) if $one<error>.defined;
+    unless $as-json { print $one<formatted>; }
+    emit(0)
 }
 
 #| lint 子命令。
 sub cmd-lint(%o --> Int) {
     my $linter = Reku::Lint.new;
+    my Bool $as-json = ?%o<json>;
     my $r = $linter.lint(
-        %o<dir>.IO, :quiet(%o<quiet>), :jobs(%o<jobs>),
+        %o<dir>.IO, :quiet(%o<quiet> || $as-json), :jobs(%o<jobs>),
         :baseline(%o<baseline>), :write-baseline(%o<write-baseline>),
         :staged(%o<staged>), :severity(%o<severity>));
+    say to-json($r, :sorted-keys) if $as-json;
     $r<ok> ?? 0 !! 1
+}
+
+#| files 子命令：源文件枚举（与 lint/fmt 的 Reku::SourceFiles 同一口径）。
+sub cmd-files(%o --> Int) {
+    my $root = %o<dir>.IO.absolute.IO;
+    unless $root.e && $root.d {
+        if %o<json> {
+            say to-json(%( ok => False, error => "目录不存在：$root", files => [] ), :sorted-keys);
+        }
+        else {
+            say "目录不存在：$root";
+        }
+        return 2;
+    }
+    my @files = Reku::SourceFiles.new.discover($root);
+    my @rel = @files.map(-> $f { $f.relative($root).Str.subst('\\', '/', :g) }).sort.List;
+    if %o<json> {
+        say to-json(%( ok => True, root => $root.Str, count => +@rel, files => @rel ), :sorted-keys);
+    }
+    else {
+        .say for @rel;
+    }
+    0
 }
 
 #| 指纹集基线路径。
@@ -333,13 +387,27 @@ sub cmd-check(%o --> Int) {
     my $fmt = Reku::Fmt.new;
     my $fr = $fmt.fmt(%o<dir>.IO, :quiet(True),
                       :jobs(%o<jobs>), :staged(%o<staged>));
-    my $changed := @($fr<results>).grep({ .<changed> && !.<error>.defined }).elems;
-    my $ok := !$hard-lint && !$fr<results>.grep({ .<error>.defined }).elems && !$changed;
-    unless %o<quiet> {
+    my Int $changed = @($fr<results>).grep({ .<changed> && !.<error>.defined }).elems;
+    my @fmt-errors = @($fr<results>).grep({ .<error>.defined });
+    my $ok = !$hard-lint && !@fmt-errors.elems && !$changed;
+    if %o<json> {
+        my %out = %(
+            ok         => ?$ok,
+            hard_lint  => $hard-lint.Int,
+            fmt_changed => $changed,
+            fmt_errors => @fmt-errors.elems,
+            lint       => $lr,
+            fmt        => %( ok => ?$fr<ok>, files => $fr<files>.Int, changed => $fr<changed>.Int,
+                             errors => @fmt-errors.map(-> $e {
+                                 %( path => $e<path>.absolute.Str, error => $e<error>.Str )
+                             }).List ),
+        );
+        say to-json(%out, :sorted-keys);
+    }
+    elsif !%o<quiet> {
         say "==> reku check：lint 硬错误=" ~ ($hard-lint ?? '有' !! '无')
           ~ "、fmt=" ~ ($changed ?? "{$changed} 文件待格式化" !! '已格式化')
-          ~ ($fr<results>.grep({ .<error>.defined }).elems
-              ?? "、fmt 错误 {@($fr<results>).grep({ .<error>.defined }).elems} 个" !! '');
+          ~ (@fmt-errors.elems ?? "、fmt 错误 {@fmt-errors.elems} 个" !! '');
         say $ok ?? "  ✓ 通过" !! "  ✗ 不通过";
     }
     $ok ?? 0 !! 1
@@ -419,6 +487,7 @@ my $code = do given %o<subcmd> {
     when 'types' { cmd-types(%o) }
     when 'check' { cmd-check(%o) }
     when 'reach' { cmd-reach(%o) }
+    when 'files' { cmd-files(%o) }
     default { say "未知子命令：%o<subcmd>"; usage(); 2 }
 };
 exit $code;

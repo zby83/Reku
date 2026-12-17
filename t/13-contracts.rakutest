@@ -1,0 +1,93 @@
+use Test;
+use JSON::Fast;
+
+# v1.6.0 — CLI/JSON 契约（RakuPM adapter 依赖）：
+#   reku files --json / lint --json / fmt --json / check --json / reach --json
+# 字段名固定，后续破坏性改动必须同步 RakuPM::Reku 与本文档契约。
+
+my $root = $*PROGRAM.IO.parent.parent;
+my $raku := $*EXECUTABLE.absolute.Str;
+my $cli  := $root.add('bin/reku.raku').absolute.Str;
+
+my $dir = $*TMPDIR.add("reku-contracts-{$*PID}");
+$dir.mkdir;
+LEAVE {
+    if $dir.d {
+        sub rm(IO::Path $d) {
+            for $d.dir -> $e { $e.d ?? rm($e) !! $e.unlink }
+            $d.rmdir;
+        }
+        rm($dir);
+    }
+}
+$dir.add('lib').mkdir;
+$dir.add('lib/App.rakumod').spurt(q:to/RAKU/);
+unit module App;
+my $x=1;
+say $x;
+RAKU
+$dir.add('lib/Clean.rakumod').spurt(q:to/RAKU/);
+unit module Clean;
+class K {
+    method m(Int $x --> Int) { $x }
+}
+RAKU
+
+sub run-cli(*@args --> Hash) {
+    my $p = run $raku, $cli, |@args, :out, :err;
+    my $out := $p.out.slurp(:close);
+    my $err := $p.err.slurp(:close);
+    %( exitcode => $p.exitcode, out => $out, err => $err );
+}
+
+{
+    my %r = run-cli('files', $dir.Str, '--json');
+    is %r<exitcode>, 0, 'files --json exit 0';
+    my $j = from-json(%r<out>);
+    ok $j<ok>, 'files --json ok=true';
+    is $j<count>, 2, 'files --json 枚举 2 个源文件';
+    is-deeply $j<files>.List.sort.List, ('lib/App.rakumod', 'lib/Clean.rakumod').List, 'files 相对路径 / 正斜杠';
+}
+
+{
+    my %r = run-cli('lint', $dir.Str, '--json');
+    is %r<exitcode>, 1, 'lint --json 有 finding exit 1';
+    my $j = from-json(%r<out>);
+    nok $j<ok>, 'lint --json 有 finding ok=false';
+    ok $j<files> == 2, 'lint --json files=2';
+    ok $j<findings>.elems >= 1, 'lint --json findings 数组非空';
+    ok $j<findings>[0]<rule>.defined && $j<findings>[0]<file>.defined
+       && $j<findings>[0]<line>.defined && $j<findings>[0]<col>.defined
+       && $j<findings>[0]<msg>.defined, 'finding 字段 rule/file/line/col/msg';
+    ok $j<baselined>:exists, 'lint --json 含 baselined 字段';
+}
+
+{
+    my %r = run-cli('fmt', $dir.Str, '--check', '--json');
+    is %r<exitcode>, 1, 'fmt --check --json 有改动 exit 1';
+    my $j = from-json(%r<out>);
+    ok $j<ok>, 'fmt --json 无格式化错误 ok=true（是否改动看 changed）';
+    ok $j<files> == 2 && $j<changed> == 1, 'fmt --json files=2 changed=1';
+    my $res = $j<results>.first({ .<changed> });
+    ok $res<path>.Str.ends-with('App.rakumod'), 'result.path 是绝对路径字符串';
+    ok $res<formatted>.contains('my $x = 1;'), 'result.formatted 含格式化文本';
+}
+
+{
+    my %r = run-cli('check', $dir.Str, '--json');
+    is %r<exitcode>, 1, 'check --json 待格式化 exit 1';
+    my $j = from-json(%r<out>);
+    nok $j<ok>, 'check --json ok=false';
+    ok $j<hard_lint> == 0, 'check --json hard_lint=0';
+    ok $j<fmt_changed> == 1, 'check --json fmt_changed=1';
+    ok $j<fmt><changed> == 1, 'check --json fmt 摘要';
+}
+
+{
+    my %r = run-cli('fmt', $dir.add('lib/App.rakumod').Str, '--json');
+    is %r<exitcode>, 0, 'fmt 单文件 --json exit 0（不打印源码污染 JSON）';
+    my $j = from-json(%r<out>);
+    ok $j<results>[0]<formatted>.contains('my $x = 1;'), '单文件 fmt --json 的 formatted 字段';
+}
+
+done-testing;
