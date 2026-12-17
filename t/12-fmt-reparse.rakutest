@@ -102,6 +102,28 @@ RAKU
         '导出 sub 二次解析不撞 already been exported';
 }
 
+# ---- our constant：同进程二次解析不撞 duplicate definition（Rakuish Data::Duck） ----
+{
+    my $src3 = q:to/RAKU/;
+unit module AncTest::Par::ConstMod;
+our constant C-ONE = 1;
+our constant C-TWO = 2;
+RAKU
+    lives-ok { Reku::Fmt::Source.new(:text($src3), :name('c1')) },
+        'our constant 首次解析 OK';
+    lives-ok { Reku::Fmt::Source.new(:text($src3), :name('c2')) },
+        'our constant 二次解析不撞 duplicate definition';
+    lives-ok { Reku::Parse::parse($src3, :name('pc1')) }, 'parse our constant 首次 OK';
+    lives-ok { Reku::Parse::parse($src3, :name('pc2')) }, 'parse our constant 二次 OK';
+    my $cleaned = "unit module AncTest::Par::ConstMod;\nour constant C-ONE = 1;\n"
+                ~ "our constant C-TWO = 2;   \n";
+    my $fmt = Reku::Fmt.new;
+    my $r;
+    lives-ok { $r = $fmt.format($cleaned, :name('const-fmt')) },
+        'format our constant 文件触发重解析不炸';
+    ok $r.defined && $r.changed, 'our constant 文件产出格式化改动';
+}
+
 # ---- 自举子进程：只 use Reku::Fmt（不预加载 Reku::Parse）重试路径也能解析 ----
 # fmt 驱动子进程只 use Reku::Fmt；Source 的重试路径调 Reku::Parse::forget-names，
 # 缺 use Reku::Parse 时会报 Could not find symbol '&forget-names'（Check.rakumod 实测）。

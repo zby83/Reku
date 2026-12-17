@@ -256,6 +256,7 @@ class Reku::Parsed {
 # ---------------------------------------------------------------------------
 sub forget-packages(RakuAST::CompUnit:D $ast --> Nil) {
     my @names;
+    my @extra-declared;   # 常量等无 sigil 成员：只用于 foreign 判定，不单独删
     # $ctx = 当前包全名（'' = 顶层）。例程必须带包上下文收集。
     # Same as !walk: visit-children can yield type-object slots (uninitialized
     # attributes); a `:D` signature would throw before the body. Wide + skip.
@@ -275,17 +276,24 @@ sub forget-packages(RakuAST::CompUnit:D $ast --> Nil) {
             @names.push: ($ctx.chars ?? "$ctx\::" !! '') ~ '&'
                       ~ $node.name.canonicalize;
         }
+        # our constant 在包 WHO 里是无 sigil 键：记入 declared 供 foreign 判定
+        elsif $node ~~ RakuAST::VarDeclaration::Constant &&
+            $node.can('scope') &&
+            (($node.scope // '') eq 'our' || ($node.scope // '') eq 'unit') &&
+            $node.name.defined {
+            @extra-declared.push: ($ctx.chars ?? "$ctx\::" !! '') ~ $node.name;
+        }
         $node.visit-children(-> $c { collect($c, $new-ctx) });
     }
     collect($ast);
-    forget-names-core(@names);
+    forget-names-core(@names, :extra-declared(@extra-declared));
 }
 
 #| 按名摘除（例程 / 包）。驱动在编译目标前摘自己 use 进来的例程。
 our sub forget-names(List:D $names --> Nil) { forget-names-core($names) }
 
-sub forget-names-core(List:D $names --> List) {
-    my $declared = $names.Set;
+sub forget-names-core(List:D $names, List :$extra-declared = () --> List) {
+    my $declared = Set.new(|$names.List, |$extra-declared.List);
     # use/预编译装的包不在 GLOBAL::（EVAL 的才在）；多段名走 EVAL 项拿
     # Stash（::() 动态查找不行），按进程缓存。
     state %stash-for;

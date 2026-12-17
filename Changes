@@ -1,5 +1,17 @@
 # Changes
 
+## 1.5.6 - 2026-12-17
+
+- **`our constant` 纳入声明收集**：包内 `our constant` 在 WHO 里是无 sigil
+  键，此前被 foreign 检查当作外来内容 → 包不删 → 同进程二次解析（fmt 每条
+  规则后重解析）撞 `Merging GLOBAL symbols failed: duplicate definition of
+  symbol X`（Rakuish `Data::Duck` 实测）。`forget-packages` 把常量名记入
+  declared（只用于 foreign 判定），`Reku::Parse` / `Reku::Fmt::Source` 同步修。
+- **单文件 fmt 向上找项目 lib**：`reku fmt path/to/File.rakumod` 与目录模式
+  同样向上寻找带 `lib/` 的项目根，子进程 `-I` 项目 lib 才生效。
+- 回归：t/12 加 `our constant` 二次解析/格式化 6 条；t/07 加单文件 fmt
+  项目 lib 1 条；全套重跑见提交说明。
+
 ## 1.5.5 - 2026-12-17
 
 - **子进程 -I 带项目 lib（fmt / lint / types）**：此前只有 reach 带项目

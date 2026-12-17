@@ -129,6 +129,9 @@ RAKU
     my %f = run-cli('fmt', $dir.Str, '--check', '--quiet');
     is %f<exitcode>, 0, '子进程带项目 lib：fmt --check 解析本地 use 模块';
 
+    my %f1 = run-cli('fmt', $dir.add('lib/Proj/Main.rakumod').Str, '--check', '--quiet');
+    is %f1<exitcode>, 0, '单文件 fmt 向上找项目 lib：解析本地 use 模块';
+
     my %l = run-cli('lint', $dir.Str, '--quiet');
     is %l<exitcode>, 0, '子进程带项目 lib：lint 解析本地 use 模块';
 

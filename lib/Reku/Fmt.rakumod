@@ -244,10 +244,22 @@ method fmt(FmtTarget $path, Bool :$quiet = False, Int :$jobs = 8,
     else {
         $root = $path.absolute.IO;
         die "路径不存在：{$root}" unless $root.e;
-        @files = $root.d ?? Reku::SourceFiles.discover($root) !! ($root,);
-        # --staged：只处理 git 暂存区里的源文件（预提交钩子用）。
-        @files = staged-files($root) if $staged && $root.d;
-        $root = $root.parent unless $root.d;
+        if $root.d {
+            @files = Reku::SourceFiles.discover($root);
+            # --staged：只处理 git 暂存区里的源文件（预提交钩子用）。
+            @files = staged-files($root) if $staged;
+        }
+        else {
+            @files = ($root,);
+            $root = $root.parent;
+            # 单文件路径：同样向上找带 lib/ 的项目根
+            for ^8 {
+                last if $root.add('lib').d;
+                my $up = $root.parent;
+                last if $up.defined && $up eq $root;
+                $root = $up // $root;
+            }
+        }
     }
     $jobs = 8 unless $jobs > 0;          # 防御：batch(0) 会崩
     # 子进程 -I：Reku 自己的 lib（开发态）+ 项目 lib（被解析文件的 use X

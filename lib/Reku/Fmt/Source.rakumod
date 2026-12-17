@@ -103,6 +103,7 @@ class Reku::Fmt::Source {
     # only loses its exports.
     sub forget-packages(RakuAST::CompUnit:D $ast --> Nil) {
         my @names;
+        my @extra-declared;   # 常量等无 sigil 成员：只用于 foreign 判定，不单独删
         # $ctx = 当前包全名（'' = 顶层）。例程必须带包上下文收集：
         # `our sub` 装进所在包的 WHO（如 Reku::Client::&normalize-path），
         # 只推裸名会去 GLOBAL 找（找不到 = 静默不删 = 重解析撞车）。
@@ -128,10 +129,19 @@ class Reku::Fmt::Source {
                 @names.push: ($ctx.chars ?? "$ctx\::" !! '') ~ '&'
                           ~ $node.name.canonicalize;
             }
+            # our constant 在包 WHO 里是无 sigil 键：记入 declared 供 foreign
+            # 判定（否则 foreign 检查把本文件常量当外来内容 → 包不删 → 二次
+            # 解析 duplicate symbol，Rakuish Data::Duck 实测）。
+            elsif $node ~~ RakuAST::VarDeclaration::Constant &&
+                $node.can('scope') &&
+                (($node.scope // '') eq 'our' || ($node.scope // '') eq 'unit') &&
+                $node.name.defined {
+                @extra-declared.push: ($ctx.chars ?? "$ctx\::" !! '') ~ $node.name;
+            }
             $node.visit-children(-> $c { collect($c, $new-ctx) });
         }
         collect($ast);
-        forget-names-core(@names);
+        forget-names-core(@names, :extra-declared(@extra-declared));
     }
 
     #| 按名从符号表摘除。子进程驱动在编译目标文件前，用它摘掉自己 `use`
@@ -140,8 +150,8 @@ class Reku::Fmt::Source {
     #| 自己 `use` 的模块被删后 use 不会重载（已加载标记还在）→ typename 失效。
     method forget-names(List:D $names --> Nil) { forget-names-core($names) }
 
-    sub forget-names-core(List:D $names --> List) {
-        my $declared := $names.Set;
+    sub forget-names-core(List:D $names, List :$extra-declared = () --> List) {
+        my $declared := Set.new(|$names.List, |$extra-declared.List);
         # 【实测坑】`use`/预编译装进来的包【不在 GLOBAL::】（EVAL 的才在），
         # 原版 GLOBAL:: 导航对它们 :exists=False 静默跳过 = 从不删除。多段名
         # 走 EVAL 项拿 Stash（::() 动态查找不行、EVAL 项可以），按进程缓存
