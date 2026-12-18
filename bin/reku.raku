@@ -27,6 +27,7 @@ use Reku::AST::Shell;
 use Reku::Fix;
 use Reku::Migrate;
 use Reku::Rename;
+use Reku::Lazy;
 
 #| migrate 目录模式：每个文件一个干净子进程（避免 RakuAST/包声明同进程污染），
 #| 子进程注册项目 lib/ 后跑 Reku::Migrate::migrate-source 并把结果 JSON 写回 stdout。
@@ -125,6 +126,9 @@ sub usage(--> Nil) {
                                   （\$.x/\$!x）/ 跨文件导出 sub / class / role / method /
                                   submethod；Package::name 限定；--at=<文件:行:列> <新名>
                                   按声明位置重命名；--write 落盘，默认 dry-run；--json）
+      lazy <文件|目录>            延迟加载 codemod（保守：顶层独立 use、无导出/无编译期
+                                  副作用/仅 routine body 限定调用时移入 require；其余只
+                                  review；--check 有候选 exit 1；--write 落盘；--diff；--json）
 
     常用选项：
       --json              机器可读 JSON 输出（lint / fmt / check / fix / files / reach）
@@ -1750,6 +1754,80 @@ sub cmd-rename(%o --> Int) {
     return 0;
 }
 
+#| lazy 子命令：P4 延迟加载 codemod（保守 auto + review）。
+sub cmd-lazy(%o --> Int) {
+    my Str $root = %o<dir> // '.';
+    my Bool $as-json = ?%o<json>;
+    my $res = try { Reku::Lazy::lazy-workspace($root) };
+    my $err = $!;
+    if $err.defined {
+        my %fail = %(
+            schema => 'rakuast-json-1', ok => False, kind => 'lazy',
+            error => $err.message.Str,
+        );
+        if $as-json { say to-json(%fail, :sorted-keys) }
+        else { say "lazy 失败：{$err.message}" }
+        return 2;
+    }
+
+    my Int $written = 0;
+    my @write-errors;
+    if %o<write> && $res<ok> {
+        for @($res<results>) -> %f {
+            next unless %f<changed>;
+            next unless %f<syntax_ok>;
+            my Str $abs = (%f<abs> // %f<file>).Str;
+            my $werr;
+            try {
+                $abs.IO.spurt(%f<after>, :enc('utf8'));
+                CATCH { default { $werr = .message.Str } }
+            }
+            if $werr.defined {
+                @write-errors.push: %( file => (%f<file> // '').Str, error => $werr );
+            }
+            else {
+                $written++;
+            }
+        }
+    }
+
+    my Int $code = 0;
+    if !$res<ok> || @write-errors.elems { $code = 1 }
+    elsif %o<check> && (($res<auto_candidates> // 0) > 0 || ($res<review_candidates> // 0) > 0) { $code = 1 }
+
+    if $as-json {
+        my %out = $res.Hash;
+        %out<written> = $written;
+        %out<write_errors> = @write-errors.List;
+        say to-json(%out, :sorted-keys);
+    }
+    else {
+        say "lazy: files {$res<files> // 0} auto {$res<auto_candidates> // 0} review {$res<review_candidates> // 0}"
+          ~ " changed={$res<changed> ?? 'yes' !! 'no'}"
+          ~ (%o<write> ?? "，已写入 $written 个文件" !! '（dry-run）');
+        for @($res<results> // ()) -> %f {
+            for @(%f<candidates> // ()) -> %c {
+                if (%c<action> // '') eq 'auto' {
+                    say "  AUTO   {%f<file>}: use {%c<module>}; -> " ~ (%c<suggestion> // 'routine 开头 require');
+                }
+                else {
+                    say "  REVIEW {%f<file>}: use {%c<module>}; — " ~ @(%c<reasons> // ()).join('; ');
+                }
+            }
+            if %f<changed> && !%f<syntax_ok> {
+                say "  VERIFY FAIL {%f<file>}: {%f<error>}";
+            }
+            if %o<diff> && (%f<diff> // '').chars {
+                print %f<diff>;
+            }
+        }
+        for @write-errors -> %e {
+            say "  WRITE FAIL {%e<file>}: {%e<error>}";
+        }
+    }
+    $code;
+}
+
 #| deps 子命令：项目模块依赖图（供 Precache P3 等消费）。
 sub cmd-deps(%o --> Int) {
     my $root = %o<dir>.IO.absolute.IO;
@@ -1802,6 +1880,7 @@ sub cmd-reach(%o --> Int) {
         elsif !%o<quiet> {
             say "==> reku reach --profile-suggest（{%ps<entrypoint>}，mode={%ps<mode>}）";
             say "  preload " ~ @(%ps<preload>).elems ~ " / reachable {%ps<module_summary><reachable>}"
+              ~ " / lazy " ~ @(%ps<lazy_reachable_modules> // ()).elems
               ~ " / unreachable {%ps<module_summary><unreachable>}"
               ~ "；confidence {%ps<confidence>}";
             say "  heavy modules (top $top, bytes/lines/reachable):";
@@ -1884,6 +1963,7 @@ my $code = do given %o<subcmd> {
     when 'ast'   { cmd-ast(%o) }
     when 'migrate' { cmd-migrate(%o) }
     when 'rename' { cmd-rename(%o) }
+    when 'lazy'   { cmd-lazy(%o) }
     default { say "未知子命令：%o<subcmd>"; usage(); 2 }
 };
 exit $code;

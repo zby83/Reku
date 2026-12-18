@@ -1,5 +1,18 @@
 # Changes
 
+## 1.19.0 - 2026-12-18
+
+- **P4：eager/lazy 闭包细化 + 延迟加载 codemod（`Reku::Lazy` / `reku lazy`）**
+  - `Reku::Reach`：
+    - `reach` 输出新增 `eager_reachable_modules`、`lazy_reachable_modules`、`lazy_requires`（`file/module/line/routine/eager_file`）；完整 `reachable_modules` 保持闭包全量
+    - child driver 遍历 AST 祖先链区分运行期 `require`（Routine/Block/Blockoid 内）与 eager（`use` / 顶层或 BEGIN/CHECK/INIT 相位 `require`），并记录所在 routine 名
+    - `profile-suggest` 的 `preload` 改为 eager 闭包；新增 `eager_reachable_modules`/`lazy_reachable_modules`/`lazy_requires`、`module_summary.eager_reachable/lazy_reachable`、`heavy_modules.eager`，有 lazy require 时输出 warning
+  - 新增 `Reku::Lazy` + CLI `reku lazy <文件|目录> [--check] [--write] [--diff] [--json]`（schema `rakuast-json-1`, kind `lazy`）：
+    - auto：顶层独立 `use Mod;` 且 Mod 工作区存在、无 exported/default_export 符号、无 BEGIN/CHECK/INIT 副作用、文件无 EVAL/::(/MONKEY、引用全部位于 routine body 内的 `Mod::call` → 移除 use 行并在各 routine `{` 后插入 `require Mod;`，临时子进程重新 Parse 验证
+    - review（不写）：模块有导出、编译期副作用、类型引用、顶层/非 routine 引用、未引用模块、动态查名、use 非独立行/重复 use 等，逐项给原因
+  - 测试：新增 `t/29-lazy-codemod.rakutest`（76 断言：eager/lazy 闭包、profile-suggest preload/lazy 字段、auto/review 分类、diff/语法验证、CLI `--check/--diff/--write`、写后 stdout/stderr/exit 与直跑一致）。
+  - 实测（Reku 1.19.0）：Rakuish `bin/rakuish` 完整可达 99 → **preload eager 1 / lazy 98 / lazy_requires 170**；raku-pm `bin/raku-pm.raku` 完整可达 43 → **preload eager 15 / lazy 28 / lazy_requires 14**（confidence 仍为 `static-incomplete`，preload 仅作建议）。
+
 ## 1.18.0 - 2026-12-18
 
 - **`reku rename` 扩展：class / role / method / submethod / 属性 + `--at <文件:行:列>`**

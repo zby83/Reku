@@ -7,7 +7,7 @@
       "rule": "bind-then-write"
     },
     {
-      "count": 6,
+      "count": 7,
       "file": "bin/reku.raku",
       "msg": "`$as-json` 声明后从未重绑定，可考虑不可变绑定 `my $as-json := …`（hint：请人工确认没有 rw 传参依赖它）",
       "rule": "prefer-bind"
@@ -70,12 +70,6 @@
       "count": 1,
       "file": "bin/reku.raku",
       "msg": "`$pending` 声明后从未重绑定，可考虑不可变绑定 `my $pending := …`（hint：请人工确认没有 rw 传参依赖它）",
-      "rule": "prefer-bind"
-    },
-    {
-      "count": 3,
-      "file": "bin/reku.raku",
-      "msg": "`$code` 声明后从未重绑定，可考虑不可变绑定 `my $code := …`（hint：请人工确认没有 rw 传参依赖它）",
       "rule": "prefer-bind"
     },
     {
@@ -1396,6 +1390,126 @@
       "count": 1,
       "file": "lib/Reku/Fmt/Source.rakumod",
       "msg": "`$foreign` 声明后从未重绑定，可考虑不可变绑定 `my $foreign := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Lazy.rakumod",
+      "msg": "`$ls` 声明后从未重绑定，可考虑不可变绑定 `my $ls := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Lazy.rakumod",
+      "msg": "`$le` 声明后从未重绑定，可考虑不可变绑定 `my $le := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Lazy.rakumod",
+      "msg": "`$id` 声明后从未重绑定，可考虑不可变绑定 `my $id := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 2,
+      "file": "lib/Reku/Lazy.rakumod",
+      "msg": "`$from` 声明后从未重绑定，可考虑不可变绑定 `my $from := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Lazy.rakumod",
+      "msg": "`$line-text` 声明后从未重绑定，可考虑不可变绑定 `my $line-text := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 2,
+      "file": "lib/Reku/Lazy.rakumod",
+      "msg": "`$t` 声明后从未重绑定，可考虑不可变绑定 `my $t := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Lazy.rakumod",
+      "msg": "`$pre` 声明后从未重绑定，可考虑不可变绑定 `my $pre := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Lazy.rakumod",
+      "msg": "`$indent` 声明后从未重绑定，可考虑不可变绑定 `my $indent := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Lazy.rakumod",
+      "msg": "`$root-io` 声明后从未重绑定，可考虑不可变绑定 `my $root-io := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Lazy.rakumod",
+      "msg": "`$scan` 声明后从未重绑定，可考虑不可变绑定 `my $scan := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Lazy.rakumod",
+      "msg": "`$dynamic` 声明后从未重绑定，可考虑不可变绑定 `my $dynamic := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Lazy.rakumod",
+      "msg": "`$mod-rel` 声明后从未重绑定，可考虑不可变绑定 `my $mod-rel := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Lazy.rakumod",
+      "msg": "`$k` 声明后从未重绑定，可考虑不可变绑定 `my $k := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Lazy.rakumod",
+      "msg": "`$n` 声明后从未重绑定，可考虑不可变绑定 `my $n := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Lazy.rakumod",
+      "msg": "`$rb` 声明后从未重绑定，可考虑不可变绑定 `my $rb := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Lazy.rakumod",
+      "msg": "`$bf` 声明后从未重绑定，可考虑不可变绑定 `my $bf := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Lazy.rakumod",
+      "msg": "`$repl` 声明后从未重绑定，可考虑不可变绑定 `my $repl := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Lazy.rakumod",
+      "msg": "`$reku-lib` 声明后从未重绑定，可考虑不可变绑定 `my $reku-lib := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Lazy.rakumod",
+      "msg": "`$j` 声明后从未重绑定，可考虑不可变绑定 `my $j := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Lazy.rakumod",
+      "msg": "`$detail` 声明后从未重绑定，可考虑不可变绑定 `my $detail := …`（hint：请人工确认没有 rw 传参依赖它）",
       "rule": "prefer-bind"
     },
     {
@@ -3602,6 +3716,30 @@
     },
     {
       "count": 1,
+      "file": "t/29-lazy-codemod.rakutest",
+      "msg": "`$cli-main` 声明后从未重绑定，可考虑不可变绑定 `my $cli-main := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 2,
+      "file": "t/29-lazy-codemod.rakutest",
+      "msg": "`$j` 声明后从未重绑定，可考虑不可变绑定 `my $j := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/29-lazy-codemod.rakutest",
+      "msg": "`$txt` 声明后从未重绑定，可考虑不可变绑定 `my $txt := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/29-lazy-codemod.rakutest",
+      "msg": "`$j2` 声明后从未重绑定，可考虑不可变绑定 `my $j2 := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
       "file": "tools/corpus-regress.raku",
       "msg": "`$DRIVER` 声明后从未重绑定，可考虑不可变绑定 `my $DRIVER := …`（hint：请人工确认没有 rw 传参依赖它）",
       "rule": "prefer-bind"
@@ -3757,6 +3895,6 @@
       "rule": "prefer-bind"
     }
   ],
-  "generated-at": "2026-12-18T05:02:33.675908Z",
+  "generated-at": "2026-12-18T06:28:18.711989Z",
   "version": 1
 }

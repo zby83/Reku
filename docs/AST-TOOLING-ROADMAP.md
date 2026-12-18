@@ -5,7 +5,7 @@
 - 定位：作为 **Reku 的子命令与模块族**（`Reku::AST::*` / `reku ast ...`）实现，先不单独拆 distribution
 - 一句话：**把 RakuAST 变成可序列化、可查询、可对比、可调试的“X-Ray 视图”，并作为外部工具桥；这不是可执行 AST 缓存。**
 
-> **实施状态（2026-12-18，Reku 1.18.0）**
+> **实施状态（2026-12-18，Reku 1.19.0）**
 >
 > - ✅ **已完成**：`Reku::AST::Schema` / `Serialize`（`reku ast dump --format=json|jsonl|tree|dot|mermaid|html`，`--compact`/`--span`/`--out`/`--stable-only`/`--stats`；目录批量 `--format=json|jsonl|tree`）；`docs/rakuast-json-v1.schema.json`（JSON Schema 2020-12）与真实产物对照校验；`Query`（`reku ast query <selector> <文件|目录>`，`--json`/`--limit`/`--with-span`）；`at` / `show`；`Diff`（`compare`，`--ignore-comments`）与 `roundtrip`（单文件/目录，`--forgiving=FILE` known-fail）；`Render`（tree/dot/mermaid/自包含 HTML）；`Errors`（`explain-error`）与 `Reduce`（`--kind`/`--max-seconds`/`--out`）；`Reku::AST::Stats`（`reku ast stats <文件|目录> [--top=N] [--json]`，`by_type`/`by_stability`/`unsupported`/`no_range`/`top`/`parse_errors`）；`Reku::AST::Shell`（`reku ast shell [文件]`：`.load`/`query`/`node`/`deparse`/`tree`/`.quit`，管道与交互）；`Reku::Reach::deps-graph` + `reku deps`（v1.11.0）。测试：`t/18`–`t/22`、`t/25`、`t/26-ast-finish.rakutest`（103 断言）。
 > - ◐ **部分完成**：A4 缺 `--context` 源码上下文输出；A6 缺 `--predicate-cmd` 外部谓词（及可选 `--with-rakupp`）；HTML 缺行号、源码行点击联动、字段/文本搜索与大文件懒渲染；Schema 快照目录 `t/snapshots/rakuast-json/` 与独立 JSON Schema 校验库集成未做。

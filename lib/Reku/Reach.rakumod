@@ -52,19 +52,75 @@ unless $p.defined {
     say to-json(%( ok => 0, file => $rel, error => $err ));
     exit 0;
 }
+# 标注 require 是否位于运行期上下文（Routine / Block / Blockoid）；BEGIN/CHECK/INIT
+# 内的 require 仍按 eager 处理（编译/启动期执行）。
+my %lazy-require;
+{
+    my sub walk-ctx($node, @anc, @rt, %seen) {
+        return unless $node.defined;
+        return if %seen{$node.WHICH}++;
+        my Str $t = $node.^name;
+        if $t eq 'RakuAST::Statement::Require' {
+            my Bool $in-rt = ?@anc.first({ $_ eq any(
+                <RakuAST::Sub RakuAST::Method RakuAST::Submethod
+                 RakuAST::Block RakuAST::Blockoid>) });
+            my Bool $in-phase = ?@anc.first({ $_ eq any(
+                <RakuAST::StatementPrefix::Phaser::Begin
+                 RakuAST::StatementPrefix::Phaser::Check
+                 RakuAST::StatementPrefix::Phaser::Init>) });
+            my Bool $lazy = $in-rt && !$in-phase;
+            my Str $rt = @rt.elems ?? @rt.tail.Str !! '';
+            %lazy-require{$node.WHICH} = %( lazy => $lazy, routine => $rt );
+        }
+        my Str $rname = '';
+        if $t eq any(<RakuAST::Sub RakuAST::Method RakuAST::Submethod>) {
+            $rname = try { $node.name.canonicalize } // '';
+        }
+        my @next = @anc;
+        @next.push($t) if $t eq any(
+            <RakuAST::Sub RakuAST::Method RakuAST::Submethod
+             RakuAST::Block RakuAST::Blockoid
+             RakuAST::StatementPrefix::Phaser::Begin
+             RakuAST::StatementPrefix::Phaser::Check
+             RakuAST::StatementPrefix::Phaser::Init>);
+        my @nrt = @rt;
+        @nrt.push($rname) if $rname.chars;
+        $node.visit-children(-> $child { walk-ctx($child, @next, @nrt, %seen) });
+    }
+    walk-ctx($p.ast, (), (), %());
+}
 my @deps;
+my @eager-deps;
+my @lazy-deps;
+my @lazy-requires;
 my @unresolved;
 my @effects;
 for $p.nodes -> $n {
     given $n {
         when RakuAST::Statement::Use {
             my $name = $n.module-name.defined ?? $n.module-name.canonicalize !! '';
-            @deps.push($name) if $name.chars;
+            if $name.chars {
+                @deps.push($name);
+                @eager-deps.push($name);
+            }
         }
         when RakuAST::Statement::Require {
             my $name = $n.module-name.defined ?? $n.module-name.canonicalize !! '';
             if $name ~~ /^ <[A..Z a..z _]> <[A..Z a..z 0..9 _ -]>* [ '::' <[A..Z a..z _]> <[A..Z a..z 0..9 _ -]>* ]* $/ {
                 @deps.push($name);
+                my $o = $n.origin;
+                my Int $line = $o.defined ?? $p.line-of($o.from) + 1 !! 0;
+                my %meta = %(%lazy-require{$n.WHICH} // %( lazy => False, routine => '' ));
+                if %meta<lazy> {
+                    @lazy-deps.push($name);
+                    @lazy-requires.push: %(
+                        module => $name, line => $line,
+                        routine => (%meta<routine> // '').Str,
+                    );
+                }
+                else {
+                    @eager-deps.push($name);
+                }
             }
             else {
                 my $o = $n.origin;
@@ -85,7 +141,12 @@ for $p.nodes -> $n {
         }
     }
 }
-say to-json(%( ok => 1, file => $rel, deps => @deps.unique.sort.List,
+say to-json(%( ok => 1, file => $rel,
+               deps => @deps.unique.sort.List,
+               eager_deps => @eager-deps.unique.sort.List,
+               lazy_deps => @lazy-deps.unique.sort.List,
+               lazy_requires => @lazy-requires.sort({ $^a<line> <=> $^b<line>
+                   || $^a<module> cmp $^b<module> || $^a<routine> cmp $^b<routine> }).List,
                unresolved => @unresolved.List, effects => @effects.List ));
 DRIVER
 
@@ -134,7 +195,10 @@ our sub reach(
     my %parsed;                 # rel => 子进程结果
     my @queue = ($entry-rel,);
     my %queued = $entry-rel => True;
-    my %reachable;              # 模块名 => True
+    my %reachable;    # 模块名 => True（完整闭包，含 lazy require）
+    my %eager-reach;  # 仅 eager 边（use / 顶层/相位 require）
+    my %eager-files;
+    my @lazy-raw;
     my @unresolved;
     my @effects;
     my Int $failed = 0;
@@ -187,6 +251,11 @@ our sub reach(
                 @effects.push: %( module => (%mod-of{$rel} // $rel),
                                   kind => %e<kind>, line => %e<line> );
             }
+            for @(%r<lazy_requires> // ()) -> %lr {
+                @lazy-raw.push: %( file => $rel, module => (%lr<module> // '').Str,
+                                   line => (%lr<line> // 0).Int,
+                                   routine => (%lr<routine> // '').Str );
+            }
             for @(%r<deps>) -> $d {
                 next unless %path-of{$d}:exists;
                 %reachable{$d} = True;
@@ -196,6 +265,27 @@ our sub reach(
         }
     }
 
+    # Eager 子闭包：只沿 use / 顶层或相位 require 的边遍历（不含 routine/block 内 require）。
+    my @equeue = ($entry-rel,);
+    %eager-files{$entry-rel} = True;
+    with %mod-of{$entry-rel} -> $m { %eager-reach{$m} = True }
+    while @equeue {
+        my $rel = @equeue.shift;
+        my %r = %parsed{$rel} // %();
+        next unless %r<ok>;
+        for @(%r<eager_deps> // @(%r<deps> // ())) -> $d {
+            next unless %path-of{$d}:exists;
+            %eager-reach{$d} = True;
+            my $p = %path-of{$d};
+            unless %eager-files{$p}++ { @equeue.push($p) }
+        }
+    }
+    my @lazy-requires = @lazy-raw.map(-> %lr {
+        %( file => %lr<file>, module => %lr<module>, line => %lr<line>,
+           routine => %lr<routine>, eager_file => ?%eager-files{%lr<file>} );
+    }).sort({ $^a<file> cmp $^b<file> || $^a<line> <=> $^b<line>
+              || $^a<module> cmp $^b<module> || $^a<routine> cmp $^b<routine> }).List;
+
     @effects = @effects.sort({ $^a<module> cmp $^b<module>
                                || $^a<line> <=> $^b<line> });
 
@@ -204,6 +294,9 @@ our sub reach(
         entrypoint           => $entry-rel,
         mode                 => $mode,
         reachable_modules    => @provides.grep({ %reachable{$_} }).sort.List,
+        eager_reachable_modules => @provides.grep({ %eager-reach{$_} }).sort.List,
+        lazy_reachable_modules  => @provides.grep({ %reachable{$_} && !%eager-reach{$_} }).sort.List,
+        lazy_requires        => @lazy-requires.List,
         unreachable_modules  => @provides.grep({ !%reachable{$_} }).sort.List,
         confidence           => (@unresolved.elems == 0 && $failed == 0)
                                   ?? 'certain' !! 'static-incomplete',
@@ -230,6 +323,7 @@ our sub profile-suggest(
     my @provides = $dist.scan-provides($root).List;
     my %path-of = $dist.provides-with-paths($root, @provides);
     my %reach = @(%r<reachable_modules>).map({ $_ => True });
+    my %eager = @(%r<eager_reachable_modules> // @(%r<reachable_modules>)).map({ $_ => True });
     my @heavy;
     my Int $reachable-bytes = 0;
     for %path-of.kv -> $mod, $rel {
@@ -246,6 +340,7 @@ our sub profile-suggest(
             module => $mod, file => $rel,
             bytes => $bytes, lines => $lines,
             reachable => $is-reach,
+            eager => ?%eager{$mod},
         );
     }
     @heavy = @heavy.sort({ $^b<bytes> <=> $^a<bytes> || $^a<module> cmp $^b<module> }).List;
@@ -260,9 +355,12 @@ our sub profile-suggest(
     if @(%r<compile_time_effects>).elems {
         @warnings.push: '存在编译期副作用（BEGIN/CHECK/INIT），preload 顺序与副作用需人工确认';
     }
+    if @(%r<lazy_requires> // ()).elems {
+        @warnings.push: '存在运行期 lazy require：preload 仅包含 eager 闭包；lazy 边界见 lazy_reachable_modules/lazy_requires，可按 argv/子命令拆分 profile';
+    }
     @warnings.push: 'profiles_draft 仅为 preload/isolation/warm 草稿；adapter/handler/match/argv 规则需作者按包补齐后写入 META6';
 
-    my @preload = @(%r<reachable_modules>).List;
+    my @preload = @(%r<eager_reachable_modules> // @(%r<reachable_modules>)).List;
     %(
         schema               => 'reku-profile-suggest-1',
         ok                   => True,
@@ -279,6 +377,9 @@ our sub profile-suggest(
             note      => 'draft only; fill adapter/handler/match/argv before writing to META6',
         ),
         reachable_modules    => %r<reachable_modules>,
+        eager_reachable_modules => @(%r<eager_reachable_modules> // @(%r<reachable_modules>)).List,
+        lazy_reachable_modules => @(%r<lazy_reachable_modules> // ()).List,
+        lazy_requires        => @(%r<lazy_requires> // ()).List,
         unreachable_modules  => %r<unreachable_modules>,
         compile_time_effects => %r<compile_time_effects>,
         unresolved           => %r<unresolved>,
@@ -286,6 +387,8 @@ our sub profile-suggest(
         module_summary       => %(
             total           => @provides.elems,
             reachable       => @(%r<reachable_modules>).elems,
+            eager_reachable => @(%r<eager_reachable_modules> // @(%r<reachable_modules>)).elems,
+            lazy_reachable  => @(%r<lazy_reachable_modules> // ()).elems,
             unreachable     => @(%r<unreachable_modules>).elems,
             reachable_bytes => $reachable-bytes,
         ),

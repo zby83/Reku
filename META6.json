@@ -47,7 +47,8 @@
     "Reku::Fix": "lib/Reku/Fix.rakumod",
     "Reku::Migrate": "lib/Reku/Migrate.rakumod",
     "Reku::Workspace": "lib/Reku/Workspace.rakumod",
-    "Reku::Rename": "lib/Reku/Rename.rakumod"
+    "Reku::Rename": "lib/Reku/Rename.rakumod",
+    "Reku::Lazy": "lib/Reku/Lazy.rakumod"
   },
   "raku": "6.d",
   "source-url": "https://gitee.com/skyter10086/reku.git",
@@ -65,5 +66,5 @@
   "test-depends": [
     "Test"
   ],
-  "version": "1.18.0"
+  "version": "1.19.0"
 }

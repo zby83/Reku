@@ -1,0 +1,262 @@
+use Test;
+use lib 'lib';
+use JSON::Fast;
+use Reku::Reach;
+use Reku::Lazy;
+
+# v1.19.0 —— P4：reach eager/lazy 闭包细化 + 延迟加载 codemod（保守 auto/review）。
+
+my $tmp = $*TMPDIR.add("reku-lazy-{$*PID}-" ~ now.floor);
+$tmp.mkdir(:parents);
+END {
+    if $tmp.d {
+        sub rm(IO::Path $d) {
+            for $d.dir -> $e { if $e.d { rm($e) } else { try $e.unlink } }
+            try $d.rmdir;
+        }
+        rm($tmp);
+    }
+}
+
+sub write-src(IO::Path $base, Str:D $rel, Str:D $code --> IO::Path) {
+    my $f = $base.add($rel);
+    my $par = $f.parent;
+    $par.mkdir(:parents) unless $par.d;
+    $f.spurt($code, :enc('utf8'));
+    $f;
+}
+
+sub result-of(%r, Str:D $file --> Hash) {
+    @(%r<results> // ()).first({ (.<file> // '') eq $file }) // %();
+}
+
+# ---------- 1) reach：eager vs lazy 闭包 ----------
+my $p1 = $tmp.add('reach'); $p1.mkdir;
+write-src($p1, 'lib/Eager.rakumod', q:to/RAKU/);
+unit module Eager;
+our sub e() is export { 1 }
+RAKU
+write-src($p1, 'lib/Lazy.rakumod', q:to/RAKU/);
+unit module Lazy;
+our sub l() is export { 2 }
+RAKU
+write-src($p1, 'main.raku', q:to/RAKU/);
+use Eager;
+sub hot {
+    require Lazy;
+    Lazy::l();
+}
+say e();
+RAKU
+write-src($p1, 'top.raku', q:to/RAKU/);
+require Eager;
+say Eager::e();
+RAKU
+{
+    my %r = reach($p1.absolute.IO, :entry('main.raku'));
+    is %r<schema>, 1, 'reach schema=1';
+    is-deeply @(%r<reachable_modules>).List.sort.List, ('Eager', 'Lazy').List, '完整闭包含 Eager+Lazy';
+    is-deeply @(%r<eager_reachable_modules>).List, ('Eager',).List, 'eager 闭包仅 Eager';
+    is-deeply @(%r<lazy_reachable_modules>).List, ('Lazy',).List, 'lazy 闭包仅 Lazy';
+    my @lr = @(%r<lazy_requires> // ()).List;
+    is @lr.elems, 1, 'lazy_requires 1 条';
+    is @lr[0]<module>, 'Lazy', 'lazy_requires module=Lazy';
+    is @lr[0]<file>, 'main.raku', 'lazy_requires file=main.raku';
+    is @lr[0]<routine>, 'hot', 'lazy_requires routine=hot';
+    is @lr[0]<eager_file>, True, 'lazy_requires eager_file=true';
+
+    my %ps = profile-suggest($p1.absolute.IO, :entry('main.raku'));
+    is-deeply @(%ps<preload>).List, ('Eager',).List, 'profile-suggest preload=eager 闭包（不含 Lazy）';
+    is-deeply @(%ps<lazy_reachable_modules>).List, ('Lazy',).List, 'profile-suggest lazy_reachable_modules';
+    is @(%ps<lazy_requires>).elems, 1, 'profile-suggest lazy_requires 1';
+    is %ps<module_summary><eager_reachable>, 1, 'module_summary.eager_reachable=1';
+    is %ps<module_summary><lazy_reachable>, 1, 'module_summary.lazy_reachable=1';
+    is %ps<module_summary><reachable>, 2, 'module_summary.reachable=2';
+    ok @(%ps<warnings>).grep({ .contains('lazy require') }).elems >= 1, 'warning 提示 lazy require';
+    my %lazy-heavy = @(%ps<heavy_modules>).first({ .<module> eq 'Lazy' }) // %();
+    nok %lazy-heavy<eager>, 'heavy_modules Lazy eager=false';
+    ok %lazy-heavy<reachable>, 'heavy_modules Lazy reachable=true（完整闭包）';
+}
+{
+    # 顶层 require 属于 eager
+    my %r = reach($p1.absolute.IO, :entry('top.raku'));
+    is-deeply @(%r<eager_reachable_modules>).List, ('Eager',).List, '顶层 require 进入 eager 闭包';
+    is @(%r<lazy_reachable_modules>).elems, 0, '顶层 require 不产生 lazy 模块';
+    is @(%r<lazy_requires>).elems, 0, '顶层 require 不产生 lazy_requires';
+}
+
+# ---------- 2) lazy-workspace：auto / review 分类 ----------
+my $p2 = $tmp.add('plan'); $p2.mkdir;
+write-src($p2, 'lib/Tool.rakumod', q:to/RAKU/);
+unit module Tool;
+our sub helper() { 41 }
+RAKU
+write-src($p2, 'lib/Exported.rakumod', q:to/RAKU/);
+unit module Exported;
+our sub exp() is export { 1 }
+RAKU
+write-src($p2, 'lib/Effect.rakumod', q:to/RAKU/);
+unit module Effect;
+our $ready = 0;
+BEGIN { $ready = 1 }
+our sub eff() { $ready + 1 }
+RAKU
+write-src($p2, 'main.raku', q:to/RAKU/);
+use Tool;
+sub hot {
+    Tool::helper() + 1;
+}
+sub cold {
+    Tool::helper() + 2;
+}
+say hot() + cold();
+RAKU
+write-src($p2, 'review.raku', q:to/RAKU/);
+use Exported;
+say exp();
+RAKU
+write-src($p2, 'toplevel.raku', q:to/RAKU/);
+use Tool;
+say Tool::helper();
+RAKU
+write-src($p2, 'effect.raku', q:to/RAKU/);
+use Effect;
+sub fx { Effect::eff() }
+say fx();
+RAKU
+write-src($p2, 'none.raku', "say 1;\n");
+{
+    my %r = lazy-workspace($p2.Str);
+    ok %r<ok>, 'lazy-workspace ok';
+    is %r<kind>, 'lazy', 'kind=lazy';
+    is %r<auto_candidates>, 1, 'auto_candidates=1';
+    is %r<review_candidates>, 3, 'review_candidates=3';
+    ok %r<changed>, 'changed=true';
+
+    my %main = result-of(%r, 'main.raku');
+    ok %main<changed>, 'main.raku changed';
+    ok %main<syntax_ok>, 'main.raku 子进程语法验证通过';
+    is %main<candidates>[0]<action>, 'auto', 'main candidate action=auto';
+    is-deeply @(%main<candidates>[0]<routines>).List.sort.List, ('cold', 'hot').List, 'auto 覆盖 hot/cold 两个 routine';
+    is %main<edits>.elems, 3, 'main edits=3（移除 use + 2 处 insert require）';
+    my Str $after = %main<after>;
+    nok $after.contains('use Tool;'), 'after 中顶层 use Tool; 被移除';
+    ok $after.contains('sub hot {' ~ "\n" ~ '    require Tool;'), 'hot 开头插入 require Tool;';
+    ok $after.contains('sub cold {' ~ "\n" ~ '    require Tool;'), 'cold 开头插入 require Tool;';
+    ok (%main<diff> // '').contains('-use Tool;'), 'diff 含移除 use Tool;';
+    ok (%main<diff> // '').contains('+    require Tool;'), 'diff 含 + require 缩进行';
+
+    my %res-review = result-of(%r, 'review.raku');
+    nok %res-review<changed>, 'review.raku 不改变';
+    is %res-review<candidates>[0]<action>, 'review', 'Exported action=review';
+    ok @(%res-review<candidates>[0]<reasons>).join('; ').contains('导出'), 'Exported review 原因：导出符号';
+
+    my %top = result-of(%r, 'toplevel.raku');
+    is %top<candidates>[0]<action>, 'review', '顶层引用 action=review';
+    ok @(%top<candidates>[0]<reasons>).join('; ').contains('顶层'), '顶层引用 review 原因';
+
+    my %eff = result-of(%r, 'effect.raku');
+    is %eff<candidates>[0]<action>, 'review', '编译期副作用 action=review';
+    ok @(%eff<candidates>[0]<reasons>).join('; ').contains('编译期副作用'), 'Effect review 原因：编译期副作用';
+
+    my %none = result-of(%r, 'none.raku');
+    is %none.elems, 0, '无 use 的文件不进入 results';
+}
+{
+    # parse 失败：整体 ok=false stage=parse
+    my $bad = $tmp.add('bad'); $bad.mkdir;
+    write-src($bad, 'bad.raku', q:to/RAKU/);
+use experimental :macros;
+macro m() { quasi { 42 } }
+say m();
+RAKU
+    my %r = lazy-workspace($bad.Str);
+    nok %r<ok>, 'parse 失败 ok=false';
+    is %r<stage>, 'parse', 'parse 失败 stage=parse';
+}
+{
+    my $empty = $tmp.add('empty'); $empty.mkdir;
+    write-src($empty, 'ok.raku', "say 1;\n");
+    my %r = lazy-workspace($empty.Str);
+    ok %r<ok>, '无候选项目 ok=true';
+    is %r<auto_candidates>, 0, '无候选 auto=0';
+    is %r<review_candidates>, 0, '无候选 review=0';
+    nok %r<changed>, '无候选 changed=false';
+    is @(%r<results>).elems, 0, '无候选 results 为空';
+}
+
+# ---------- 3) CLI：dry-run / --check / --diff / --write + 行为差分验证 ----------
+my $p3 = $tmp.add('cli'); $p3.mkdir;
+write-src($p3, 'lib/Tool.rakumod', q:to/RAKU/);
+unit module Tool;
+our sub helper() { 41 }
+RAKU
+my $cli-main = write-src($p3, 'main.raku', q:to/RAKU/);
+use Tool;
+sub hot {
+    Tool::helper() + 1;
+}
+sub cold {
+    Tool::helper() + 2;
+}
+say hot() + cold();
+RAKU
+my $raku := $*EXECUTABLE.absolute.Str;
+my $cli := $*PROGRAM.IO.parent.parent.add('bin/reku.raku').absolute.Str;
+sub run-cli(*@args --> Hash) {
+    my $p = run $raku, $cli, |@args, :out, :err;
+    %( exitcode => $p.exitcode, out => $p.out.slurp(:close), err => $p.err.slurp(:close) );
+}
+sub run-script(--> Hash) {
+    my $p = run $raku, '-I' ~ $p3.add('lib').Str, $cli-main.Str,
+        :out, :err, :cwd($p3.Str);
+    %( exitcode => $p.exitcode, out => $p.out.slurp(:close), err => $p.err.slurp(:close) );
+}
+
+my %before = run-script();
+is %before<exitcode>, 0, 'codemod 前脚本 exit 0';
+ok %before<out>.contains('85'), 'codemod 前输出 85（hot 42 + cold 43）';
+
+{
+    my %r = run-cli('lazy', $p3.Str, '--json');
+    is %r<exitcode>, 0, 'CLI lazy dry-run exit 0';
+    my $j = from-json(%r<out>);
+    ok $j<ok>, 'CLI lazy ok';
+    is $j<auto_candidates>, 1, 'CLI lazy auto=1';
+    is $j<written>, 0, 'CLI lazy dry-run written=0';
+    ok $cli-main.slurp.contains('use Tool;'), 'CLI dry-run 不改文件';
+}
+{
+    my %r = run-cli('lazy', $p3.Str, '--check', '--json');
+    is %r<exitcode>, 1, 'CLI lazy --check 有候选 exit 1';
+}
+{
+    my %r = run-cli('lazy', $p3.Str, '--diff');
+    is %r<exitcode>, 0, 'CLI lazy --diff 文本 exit 0';
+    ok %r<out>.contains('AUTO'), 'CLI lazy 文本含 AUTO';
+    ok %r<out>.contains('-use Tool;'), 'CLI lazy --diff 含删除 use 行';
+    ok %r<out>.contains('+    require Tool;'), 'CLI lazy --diff 含插入 require 行';
+}
+{
+    my %r = run-cli('lazy', $p3.Str, '--write', '--json');
+    is %r<exitcode>, 0, 'CLI lazy --write exit 0';
+    my $j = from-json(%r<out>);
+    ok $j<ok>, 'CLI lazy --write ok';
+    is $j<written>, 1, 'CLI lazy --write written=1';
+    my Str $txt = $cli-main.slurp(:enc('utf8'));
+    nok $txt.contains('use Tool;'), 'CLI --write 移除顶层 use Tool;';
+    ok $txt.contains('require Tool;'), 'CLI --write 插入 require Tool;';
+    ok $txt.contains('sub hot {' ~ "\n" ~ '    require Tool;'), 'CLI --write hot 插入正确';
+    ok $txt.contains('sub cold {' ~ "\n" ~ '    require Tool;'), 'CLI --write cold 插入正确';
+    my %after = run-script();
+    is %after<exitcode>, %before<exitcode>, 'codemod 后 exit 与直跑一致';
+    is %after<out>, %before<out>, 'codemod 后 stdout 与直跑一致';
+    is %after<err>, %before<err>, 'codemod 后 stderr 与直跑一致';
+    my %r2 = run-cli('lazy', $p3.Str, '--json');
+    is %r2<exitcode>, 0, 'CLI lazy 写后复扫 exit 0';
+    my $j2 = from-json(%r2<out>);
+    is $j2<auto_candidates>, 0, '写后复扫 auto=0';
+    nok $j2<changed>, '写后复扫 changed=false';
+}
+
+done-testing;
