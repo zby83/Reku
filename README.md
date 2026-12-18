@@ -3,7 +3,7 @@
 **Raku 语言的静态工具集**——解析、检查、格式化、渐进类型检查。
 渐进式路线：100% 保留原生语法，不碰语言核心，只补工具。
 
-**当前版本：1.6.0**（以 `META6.json` 为唯一事实来源）
+**当前版本：1.16.0**（以 `META6.json` 为唯一事实来源）
 
     raku-pm install Reku
 
@@ -17,10 +17,25 @@
 | `Reku::Check` | 检查器：Diag 错误码 + E-ASSIGN/E-RET/E-ARG 三检查点 + 三档严格度 | ✅ v0.3.0 |
 | `Reku::Check::Baseline` | 基线棘轮（指纹=错误码+行内容；存量豁免只拦新增） | ✅ v0.3.0 |
 | `Reku::Stubs` | 依赖模块公开 API 签名提取 + typecache（hash 未变免解析） | ✅ v0.4.0 |
-| `Reku::Lint` | 四规则静态检查（子进程波次 + baseline + --staged） | ✅ v0.5.0 |
+| `Reku::Lint` | 六规则静态检查（unused-use / missing-type / prefer-bind / bind-then-write / perl-to-raku / perl-var-to-raku；子进程波次 + baseline + --staged） | ✅ v1.13.0 |
 | `Reku::Fmt` | 格式化（七规则 + 保真双检；--check/--write/staged） | ✅ v0.5.0 |
 | `Reku::Reach` | 静态可达集清单（入口 → use/require 闭包 + confidence + compile_time_effects；Precache M6 接入） | ✅ v1.4.0 |
-| `reku` CLI | `check/fmt/lint/types/reach/files` 总入口（bin/reku.raku；关键子命令支持 `--json` 契约） | ✅ v1.6.0 |
+| `reku` CLI | `check/fmt/lint/fix/types/reach/files/deps/ast/migrate/rename` 总入口（bin/reku.raku；关键子命令支持 `--json` 契约；AST dump/query 目录批量、--stable-only/--stats/--limit/--with-span/--forgiving） | ✅ v1.16.0 |
+| `Reku::AST::Schema` | `rakuast-json-1` 稳定子集分级（stable/provisional/unsupported）与字段投影表 | ✅ v1.7.0 |
+| `Reku::AST::Serialize` | RakuAST 结构视图序列化（JSON / JSONL / 文本树；range/span；`reku ast dump`） | ✅ v1.7.0 |
+| `Reku::AST::Query` | AST 查询/定位（selector、`reku ast query/at/show`） | ✅ v1.8.0 |
+| `Reku::AST::Diff` | 结构化 AST 对比与 `.AST→.DEPARSE→.AST` 往返检查（`reku ast compare/roundtrip`） | ✅ v1.8.0 |
+| `Reku::Edit` | 统一文本编辑模型（TextEdit / apply-edits / 冲突检测 / unified diff） | ✅ v1.8.0 |
+| `Reku::AST::Render` | AST 渲染：tree / dot / mermaid / 自包含 HTML 查看器（`reku ast dump --format=...`） | ✅ v1.9.0 |
+| `Reku::AST::Errors` | 解析错误上下文诊断（`reku ast explain-error`） | ✅ v1.9.0 |
+| `Reku::AST::Reduce` | 最小复现 reducer（`reku ast reduce --kind=parse-error|deparse-fail|roundtrip-fail`） | ✅ v1.9.0 |
+| `Reku::AST::Stats` | AST 节点类型/稳定性/缺失 range 统计（文件或目录批量，`reku ast stats` / `ast dump --stats`） | ✅ v1.16.0 |
+| `Reku::AST::Shell` | 交互/管道 AST REPL（`reku ast shell [文件]`：`.load`/`query`/`node`/`deparse`/`tree`/`.quit`） | ✅ v1.16.0 |
+| `Reku::Fix` | 修复引擎：5 条规则（`bind-then-write` safe；`unused-use` 纯声明模块 safe / 否则 review；`prefer-bind` review；`perl-to-raku` safe；`perl-var-to-raku` safe）+ 诊断→TextEdit 规划 + 重解析/重跑 lint/幂等闭环（`reku fix` 默认 dry-run，`--write` 落盘，`--unsafe` 应用 review；`--rules`/`--safe-only`/`--diff`/`--json`/`--staged`） | ✅ v1.13.0 |
+| `Reku::Migrate` | 6.e 迁移配方 10 条：safe 3 条（`perl-to-raku`/`perl-var-to-raku`/`perl-new-to-raku`）+ review 1 条（`io-multipath-unlink`：unlink/rmdir 多路径 → `(args).grep(*.IO.unlink/rmdir)`，需 `--unsafe`）+ report-only 6 条（`macro-removed`/`experimental-macros`/`p5tie-removed`/`pm-extension`/`io-multipath-deprecated`/`role-submethod`）；目录批量 `reku migrate <文件\|目录> [--target=6.e] [--check\|--write] [--safe-only] [--unsafe] [--rules=a,b] [--diff] [--json]` | ✅ v1.16.0 |
+| `Reku::Workspace` | 项目级符号/引用/import 索引（`schema=reku-workspace-1`；module/class/role/grammar/package/sub/method/variable、导出标记、call/qualified-call/变量引用/imports、parse_errors；`workspace-index($root)`） | ✅ v1.15.0 |
+| `Reku::Rename` | 保守重命名：文件内唯一词法变量 / 工作区子例程（含 `Package::old` 限定）；跨文件导出 sub（`our sub ... is export`）的声明、未限定调用、限定调用、`&old` 可调用引用；歧义/作用域冲突拒绝；临时工作区子进程重新 Parse 验证；`reku rename` 默认 dry-run，`--write` 落盘 | ✅ v1.15.0 |
+| `Reku::Reach::deps-graph` / `reku deps` | 项目级模块依赖图（`modules.deps` + `reverse_dependencies`；支持 `require ::("...")` 与编译期解析；供 Precache P3 消费） | ✅ v1.11.0 |
 | `tools/corpus-regress.raku` | 全语料零误报回归（raku-pm + Duckula，types 双档 + 可选 lint，`--json` 报告） | ✅ v0.6.0 |
 | `tools/corpus-check-fork.raku` | fork 版真实语料审计（每文件一子进程，G2 假绿修复后的口径） | ✅ v1.0.0 |
 | `tools/corpus-fmt-idempotent.raku` | fmt 幂等性回归（第二遍 changed=False） | ✅ v1.0.0 |
@@ -31,7 +46,7 @@
 | 命令 | 功能 | 来源 |
 |---|---|---|
 | `reku fmt` | 格式化（七规则 + DEPARSE 等值 + 语义指纹双检） | raku-pm fmt 1.7.0–1.9.0 迁移 |
-| `reku lint` | 静态检查（四规则 + baseline 棘轮） | raku-pm lint 1.3.0–1.8.0 迁移 |
+| `reku lint` | 静态检查（六规则 + baseline 棘轮） | raku-pm lint 1.3.0–1.8.0 迁移 |
 | `reku types` | **渐进类型检查**：类型格 / 局部推断 / 五检查点（assign、arg-type、return-type、no-method、multi-no-match）/ 三档严格度 / 依赖 API stub 提取 / 「静态说错 ⟺ 运行时真错」对拍测试 | 新能力（本项目主菜） |
 | `reku check` | 轻量总入口（lint + types 默认档） | 新 |
 

@@ -1,0 +1,132 @@
+use Test;
+use lib 'lib';
+use Reku::Edit;
+
+# v1.7.x —— Reku::Edit：TextEdit 模型、应用/冲突/越界、CRLF/BOM 保真、unified diff。
+
+sub edit(Int $f, Int $t, Str $r, Str :$rule = 'r', Str :$safety = 'safe') {
+    text-edit($f, $t, $r, :$rule, :$safety, :file<sample.raku>);
+}
+
+{
+    my $r = apply-edits('hello world', (edit(6, 11, 'raku'),), :path<sample.raku>);
+    is $r.after, 'hello raku', '单 edit 替换';
+    is $r.applied.elems, 1, 'applied=1';
+    is $r.skipped.elems, 0, 'skipped=0';
+    is $r.before, 'hello world', 'before 保留原文';
+    is $r.path, 'sample.raku', 'path 透传';
+}
+
+{
+    # 多处编辑 + 插入（零长区间）+ 重叠替换
+    my $text = "a1 b2 c3\n";
+    my @edits = edit(0, 1, 'A'), edit(3, 4, 'B'), edit(6, 7, 'C'), edit(6, 8, 'D');
+    my $r = apply-edits($text, @edits);
+    is $r.skipped.elems, 1, '重叠 edit 被跳过';
+    is $r.after, "A1 B2 D\n", '冲突时保留高优先级（更长范围 6..8）结果';
+}
+
+{
+    # 无冲突的多处编辑（降序应用仍得到正确文本）
+    my $text = 'foo bar baz';
+    my @edits = edit(0, 3, 'FOO'), edit(4, 7, 'BAR'), edit(8, 11, 'BAZ');
+    my $r = apply-edits($text, @edits);
+    is $r.after, 'FOO BAR BAZ', '多处降序应用结果正确';
+    is $r.applied.elems, 3, '三处全部应用';
+    my @froms;
+    for $r.applied -> $e {
+        if $e.WHAT === Reku::Edit::TextEdit { @froms.push($e.from) }
+        else { @froms.push($e<from>) }
+    }
+    is-deeply @froms.List, (0, 4, 8).List, 'applied 按原文升序返回';
+}
+
+{
+    # 零长插入（from == to）
+    my $r = apply-edits('ab', (edit(1, 1, 'X'),), :path<x>);
+    is $r.after, 'aXb', '中间插入';
+    my $r2 = apply-edits('ab', (edit(0, 0, '<'), edit(2, 2, '>')), :path<x>);
+    is $r2.after, '<ab>', '首尾插入';
+    is $r2.skipped.elems, 0, '首尾插入无冲突';
+}
+
+{
+    # 同位置两个零长插入 = 冲突
+    my $r = apply-edits('ab', (edit(1, 1, 'X'), edit(1, 1, 'Y')), :path<x>);
+    is $r.applied.elems, 1, '同位置双插入只接受一个';
+    is $r.skipped.elems, 1, '另一个被跳过';
+    ok $r.skipped[0]<reason>.contains('冲突'), '冲突原因';
+}
+
+{
+    # 越界/非法区间跳过，不影响其它 edit
+    my $r = apply-edits('abc', (edit(0, 1, 'A'), edit(-1, 1, 'X'), edit(2, 3, 'C'), edit(2, 9, 'Z'), edit(1, 1, 'B')), :path<x>);
+    is $r.after, 'ABbC', '合法 edits 生效（含位置 1 插入；越界跳过）';
+    is $r.skipped.elems, 2, '两个越界 edit 跳过';
+    ok $r.skipped[0]<reason>.contains('越界'), '越界原因';
+
+    my $r2 = apply-edits('abc', (text-edit(2, 1, 'X'),), :path<x>);
+    is $r2.after, 'abc', 'to < from 不修改原文';
+    is $r2.skipped.elems, 1, 'to<from 被跳过';
+    is $r2.applied.elems, 0, '无应用';
+}
+
+{
+    # CRLF 保真：未改区间逐字符保留（Raku Str 按字素计数，CRLF 是 1 个字素）
+    my $text = "line1\r\nline2\r\nline3\r\n";
+    my $from = $text.index('line2');
+    my $r = apply-edits($text, (edit($from, $from + 5, 'LINE2'),), :path<win.raku>);
+    is $r.after, "line1\r\nLINE2\r\nline3\r\n", 'CRLF 行尾保持';
+    is $r.after.indices("\r\n").elems, 3, 'CRLF 数量不变';
+    ok !$r.after.contains("\n\n") || $r.after.contains("\r\n"), '无裸 LF 混入';
+}
+
+{
+    # BOM 保真
+    my $bom = "\x[FEFF]";
+    my $text = $bom ~ 'say 1;';
+    my $r = apply-edits($text, (edit($bom.chars, $text.chars, 'say 2;'),), :path<bom.raku>);
+    is $r.after, $bom ~ 'say 2;', 'BOM 保留';
+    ok $r.after.starts-with($bom), '结果仍以 BOM 开头';
+}
+
+{
+    # 未修改区间逐字节一致：只改中间，前后原样
+    my $text = "  alpha\t beta \n  gamma\n";
+    my $r = apply-edits($text, (edit($text.index('beta'), $text.index('beta') + 4, 'BETA'),), :path<x>);
+    is $r.after, "  alpha\t BETA \n  gamma\n", '只改目标区间，周围空白不归一';
+}
+
+{
+    # detect-conflicts
+    my @ok = edit(0, 2, 'a'), edit(3, 5, 'b');
+    is detect-conflicts(@ok).elems, 0, '不相交无冲突';
+    my @bad = edit(0, 4, 'a'), edit(3, 6, 'b');
+    is detect-conflicts(@bad).elems, 1, '相交有 1 对冲突';
+    my $pair = detect-conflicts(@bad)[0];
+    is $pair<a-index>, 0, 'conflict a-index=0';
+    is $pair<b-index>, 1, 'conflict b-index=1';
+    my @adjacent = edit(0, 2, 'a'), edit(2, 4, 'b');
+    is detect-conflicts(@adjacent).elems, 0, '首尾相接不算冲突';
+}
+
+{
+    # unified diff
+    is unified-diff('x.raku', "a\nb\n", "a\nb\n"), '', '相同文本 diff 为空';
+    my $d = unified-diff('x.raku', "a\nb\nc\n", "a\nB\nc\n");
+    my @dl = $d.lines.List;
+    is @dl[0], '--- a/x.raku', 'diff 头 ---';
+    is @dl[1], '+++ b/x.raku', 'diff 头 +++';
+    ok @dl.grep({ .starts-with('@@ ') }).elems == 1, '含 hunk 头';
+    ok @dl.grep({ $_ eq '-b' }).elems == 1, '含 -b';
+    ok @dl.grep({ $_ eq '+B' }).elems == 1, '含 +B';
+    ok @dl.grep({ $_ eq ' c' }).elems == 1, '含上下文 c';
+    ok @dl.grep({ $_ eq ' a' }).elems == 1, '含上下文 a';
+
+    my $d2 = unified-diff('x.raku', "a\nb\n", "a\nb\nc\n");
+    ok $d2.lines.grep({ $_ eq '+c' }).elems == 1, '纯新增行';
+    my $d3 = unified-diff('x.raku', "a\nb\nc\n", "a\nc\n");
+    ok $d3.lines.grep({ $_ eq '-b' }).elems == 1, '纯删除行';
+}
+
+done-testing;

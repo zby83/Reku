@@ -1,0 +1,491 @@
+use Test;
+use lib 'lib';
+use JSON::Fast;
+use Reku::Migrate;
+
+# v1.14.0 —— Reku::Migrate 6.e 配方扩充（9 条：3 safe + 6 report-only）
+# 与目录批量 CLI（--check/--write/--diff/--safe-only/--unsafe/--rules/--json）。
+
+my $raku := $*EXECUTABLE.absolute.Str;
+my $cli := $*PROGRAM.IO.parent.parent.add('bin/reku.raku').absolute.Str;
+
+my $tmp = $*TMPDIR.add("reku-mig2-{$*PID}-" ~ now.floor);
+$tmp.mkdir;
+
+sub rm-tree(IO::Path $d) {
+    return unless $d.e;
+    for $d.dir -> $c { $c.d ?? rm-tree($c) !! (try $c.unlink) }
+    try $d.rmdir;
+}
+END { try rm-tree($tmp) }
+
+sub run-cli(*@args --> Hash) {
+    my $p = run $raku, $cli, |@args, :out, :err;
+    %( exitcode => $p.exitcode, out => $p.out.slurp(:close), err => $p.err.slurp(:close) );
+}
+
+# ---------- 1) 配方表 ----------
+{
+    my @r = recipes();
+    is-deeply @r.map(*<id>).List,
+        ('perl-to-raku', 'perl-var-to-raku', 'perl-new-to-raku',
+         'macro-removed', 'experimental-macros', 'p5tie-removed',
+         'pm-extension', 'io-multipath-unlink', 'io-multipath-deprecated', 'role-submethod').List,
+        'recipes() 返回 10 条 6.e 配方';
+    my @safe = @r.grep({ .<safety> eq 'safe' });
+    my @review = @r.grep({ .<safety> eq 'review' });
+    my @report = @r.grep({ .<safety> eq 'report-only' });
+    is @safe.elems, 3, 'safe 配方 3 条';
+    is @review.elems, 1, 'review 配方 1 条';
+    is @report.elems, 6, 'report-only 配方 6 条';
+    ok (@r.grep({ .<target> eq '6.e' }).elems == @r.elems), '全部 target=6.e';
+    ok (@r.grep({ (.<doc> // '').chars > 0 }).elems == @r.elems), '每条配方有可核实 doc 来源';
+    ok (@r.grep({ (.<since> // '').chars > 0 }).elems == @r.elems), '每条配方有 since 版本';
+    ok (@r.grep({ (.<description> // '').chars > 0 }).elems == @r.elems), '每条配方有 description';
+}
+
+# ---------- 2) perl-var-to-raku（safe） ----------
+{
+    my $src = q:to/RAKU/;
+my $x = $*PERL;
+say $*PERL.name;
+say '$*PERL';
+say $*RAKU;
+RAKU
+    my $f = migrate-findings($src, :name('pv.raku'));
+    is $f<count>, 2, 'perl-var-to-raku 命中 2 处（字符串与 $*RAKU 不命中）';
+    is $f<recipe_counts><perl-var-to-raku>, 2, 'recipe_counts.perl-var-to-raku=2';
+    ok (@($f<findings>).grep({ .<safety> eq 'safe' }).elems == @($f<findings>).elems),
+        'perl-var findings 全 safe';
+    my $m = migrate-source($src, :name('pv.raku'));
+    ok $m<ok>, 'perl-var migrate-source ok';
+    ok $m<changed>, 'perl-var changed';
+    is $m<applied>, 2, 'perl-var applied=2';
+    ok $m<after>.contains('my $x = $*RAKU;'), '赋值右侧 $*PERL→$*RAKU';
+    ok $m<after>.contains('say $*RAKU.name;'), '方法接收者 $*PERL→$*RAKU';
+    ok $m<after>.contains('say \'$*PERL\';'), '字符串内文本不改';
+    ok $m<diff>.contains('-my $x = $*PERL;') && $m<diff>.contains('+my $x = $*RAKU;'),
+        'diff 含 perl-var 改动';
+    my $m2 = migrate-source($m<after>, :name('pv.raku'));
+    is $m2<count>, 0, 'perl-var 迁移后无残留 findings';
+}
+
+# ---------- 3) perl-new-to-raku（safe） ----------
+{
+    my $src = q:to/RAKU/;
+my $a = Perl.new;
+my $b = Perl.new(:name<x>);
+say Perl . new;
+my $c = Raku.new;
+my $d = Foo::Perl.new;
+my $e = 1;
+say $e.Perl.new;
+say "Perl.new";
+RAKU
+    my $f = migrate-findings($src, :name('pn.raku'));
+    is $f<recipe_counts><perl-new-to-raku>, 3, 'Perl.new 命中 3 处（Raku/Foo::Perl/$e.Perl/字符串不命中）';
+    my $m = migrate-source($src, :name('pn.raku'));
+    ok $m<ok> && $m<changed>, 'Perl.new 迁移 ok/changed';
+    is $m<applied>, 3, 'Perl.new applied=3';
+    ok $m<after>.contains('my $a = Raku.new;'), 'Perl.new → Raku.new';
+    ok $m<after>.contains('my $b = Raku.new(:name<x>);'), 'Perl.new(args) → Raku.new(args)';
+    ok $m<after>.contains('say Raku . new;'), '带空白 Perl . new → Raku . new';
+    ok $m<after>.contains('my $c = Raku.new;'), '已是 Raku.new 不变';
+    ok $m<after>.contains('my $d = Foo::Perl.new;'), 'Foo::Perl.new 不改';
+    ok $m<after>.contains('say $e.Perl.new;'), '方法名位置的 .Perl.new 不改';
+    ok $m<after>.contains('say "Perl.new";'), '字符串内 Perl.new 不改';
+    my $m2 = migrate-source($m<after>, :name('pn.raku'));
+    is $m2<count>, 0, 'Perl.new 迁移后 0 findings';
+}
+{
+    # 文件内自定义 class Perl：保守跳过
+    my $src = q:to/RAKU/;
+class Perl { method new() { 1 } }
+my $x = Perl.new;
+RAKU
+    my $f = migrate-findings($src, :name('pn-custom.raku'));
+    is $f<recipe_counts><perl-new-to-raku> // 0, 0, '自定义 class Perl 时跳过 perl-new-to-raku';
+    nok migrate-source($src, :name('pn-custom.raku'))<changed>, '自定义 class Perl 不改写';
+}
+{
+    # 自定义 method perl：perl-to-raku 保守跳过
+    my $src = q:to/RAKU/;
+class X { method perl() { 1 } }
+say X.new.perl;
+RAKU
+    my $f = migrate-findings($src, :name('perl-custom.raku'));
+    is $f<recipe_counts><perl-to-raku> // 0, 0, '自定义 method perl 时跳过 perl-to-raku';
+}
+
+# ---------- 4) 组合 safe：3 类 safe 同文件应用 + 幂等 ----------
+{
+    my $src = q:to/RAKU/;
+my $s = 42.perl;
+my $x = $*PERL;
+my $p = Perl.new;
+say $s.perl;
+RAKU
+    my $m = migrate-source($src, :name('combo.raku'), :safe-only(True));
+    ok $m<ok>, 'safe 组合 ok';
+    is $m<applied>, 4, 'safe 组合 applied=4';
+    is $m<count>, 4, 'safe 组合 count=4';
+    ok $m<after>.contains('42.raku') && $m<after>.contains('$s.raku'), 'perl-to-raku 全部应用';
+    ok $m<after>.contains('$*RAKU'), 'perl-var 应用';
+    ok $m<after>.contains('Raku.new'), 'perl-new 应用';
+    is $m<suggested>.elems, 0, 'safe 组合无 suggested';
+    is $m<report_only>.elems, 0, 'safe 组合无 report-only';
+    my $m2 = migrate-source($m<after>, :name('combo.raku'));
+    is $m2<count>, 0, 'safe 组合迁移后 0 findings';
+}
+
+# ---------- 5) report-only：macro / experimental-macros / P5tie（parse 失败词法兜底） ----------
+{
+    my $macro-src = q:to/RAKU/;
+use experimental :macros;
+macro m() { quasi { 42 } }
+say m();
+RAKU
+    my $f = migrate-findings($macro-src, :name('macro.raku'));
+    nok $f<ok>, 'macro 源码 parse 失败 ok=false';
+    is $f<stage>, 'parse', 'macro stage=parse';
+    ok $f<error>.defined && $f<error>.chars > 0, 'macro error 有说明';
+    is $f<recipe_counts><macro-removed>, 1, 'macro-removed 命中 1';
+    is $f<recipe_counts><experimental-macros>, 1, 'experimental-macros 命中 1';
+    my $fr = @($f<findings>).first({ .<recipe> eq 'macro-removed' });
+    is $fr<line>, 2, 'macro-removed 定位第 2 行';
+    is $fr<safety>, 'report-only', 'macro-removed safety=report-only';
+    my $fe = @($f<findings>).first({ .<recipe> eq 'experimental-macros' });
+    is $fe<line>, 1, 'experimental-macros 定位第 1 行';
+    nok migrate-source($macro-src, :name('macro.raku'))<ok>, 'macro migrate-source ok=false（不应用）';
+
+    # 注释/字符串内不命中
+    my $comment-src = q:to/RAKU/;
+# macro fake() { }
+say "macro fake()";
+say "use experimental :macros;";
+RAKU
+    my $fc = migrate-findings($comment-src, :name('macro-comment.raku'));
+    ok $fc<ok>, '注释/字符串 fixture parse ok';
+    is $fc<recipe_counts><macro-removed> // 0, 0, '注释/字符串内 macro 不误报';
+    is $fc<recipe_counts><experimental-macros> // 0, 0, '字符串内 experimental :macros 不误报';
+}
+{
+    my $src = "use P5tie;\nsay 1;\n";
+    my $f = migrate-findings($src, :name('p5.raku'));
+    nok $f<ok>, 'P5tie（缺模块）parse 失败 ok=false';
+    is $f<recipe_counts><p5tie-removed>, 1, 'p5tie-removed 命中 1';
+    my $fr = @($f<findings>)[0];
+    is $fr<line>, 1, 'p5tie-removed 第 1 行';
+    is $fr<safety>, 'report-only', 'p5tie-removed report-only';
+
+    my $safe-src = q:to/RAKU/;
+# use P5tie;
+say "use P5tie;";
+say 1;
+RAKU
+    my $fs = migrate-findings($safe-src, :name('p5-safe.raku'));
+    ok $fs<ok>, 'P5tie 注释/字符串 fixture parse ok';
+    is $fs<recipe_counts><p5tie-removed> // 0, 0, '注释/字符串内 P5tie 不误报';
+}
+
+# ---------- 6) report-only：pm-extension ----------
+{
+    my $src = q:to/RAKU/;
+unit module Old;
+our sub old-helper() is export { 1 }
+RAKU
+    my $f = migrate-findings($src, :name('lib/Old.pm'));
+    ok $f<ok>, '.pm 文件可解析';
+    is $f<recipe_counts><pm-extension>, 1, '.pm 扩展名命中 pm-extension';
+    my $fr = @($f<findings>)[0];
+    is $fr<safety>, 'report-only', 'pm-extension report-only';
+    my $m = migrate-source($src, :name('lib/Old.pm'));
+    ok $m<ok>, '.pm migrate-source ok';
+    nok $m<changed>, '.pm report-only 不改写文本';
+    is $m<report_only>.elems, 1, '.pm report_only 含 1 条';
+    my $f2 = migrate-findings($src, :name('lib/Old.rakumod'));
+    is $f2<count>, 0, '同名 .rakumod 不命中 pm-extension';
+    my $f3 = migrate-findings($src, :name('lib/Old.pm'), :rules('perl-to-raku'));
+    is $f3<count>, 0, '--rules 过滤掉 pm-extension';
+}
+
+# ---------- 7) report-only：io-multipath-deprecated ----------
+{
+    my $src = q:to/RAKU/;
+my @gone = unlink 'a', 'b';
+my $one = unlink 'a';
+chmod 0o755, 'a', 'b';
+chmod 'a', :mode(0o755);
+rmdir 'x';
+rmdir 'x', 'y';
+chown 1, 2, 'a', 'b';
+RAKU
+    my $f = migrate-findings($src, :name('io.raku'));
+    ok $f<ok>, 'io fixture parse ok';
+    is $f<recipe_counts><io-multipath-unlink>, 2,
+        'io unlink/rmdir review 命中 2（unlink 1 / rmdir 1；单路径不命中）';
+    is $f<recipe_counts><io-multipath-deprecated>, 2,
+        'io chmod/chown report-only 命中 2（旧签名/多参；新式 chmod :mode 不命中）';
+    is @($f<findings>).grep({ .<safety> eq 'review' }).elems, 2, 'io review findings 2';
+    is @($f<findings>).grep({ .<safety> eq 'report-only' }).elems, 2, 'io report-only findings 2';
+
+    my $m = migrate-source($src, :name('io.raku'));
+    ok $m<ok>, 'io migrate-source 默认 ok';
+    nok $m<changed>, 'io 默认只进 suggested/report_only 不改写';
+    is $m<applied>, 0, 'io 默认 applied=0';
+    is $m<suggested>.elems, 2, 'io 默认 suggested=2（review）';
+    is $m<report_only>.elems, 2, 'io 默认 report_only=2';
+
+    my $mu = migrate-source($src, :name('io.raku'), :unsafe(True));
+    ok $mu<ok>, 'io --unsafe migrate-source ok';
+    ok $mu<changed>, 'io --unsafe changed';
+    is $mu<applied>, 2, 'io --unsafe applied=2';
+    is $mu<suggested>.elems, 0, 'io --unsafe suggested=0';
+    is $mu<report_only>.elems, 2, 'io --unsafe report_only 仍 2';
+    ok $mu<after>.contains("('a', 'b').grep(*.IO.unlink)"), 'io unlink review 补丁正确';
+    ok $mu<after>.contains("('x', 'y').grep(*.IO.rmdir)"), 'io rmdir review 补丁正确';
+    ok $mu<after>.contains("chmod 0o755, 'a', 'b';"), 'io chmod 不动';
+    ok $mu<after>.contains("chown 1, 2, 'a', 'b';"), 'io chown 不动';
+    my $mu2 = migrate-source($mu<after>, :name('io.raku'), :unsafe(True));
+    ok $mu2<ok>, 'io --unsafe 二次运行 ok';
+    nok $mu2<changed>, 'io --unsafe 二次运行 changed=false（幂等）';
+    is $mu2<applied>, 0, 'io --unsafe 二次运行 applied=0';
+
+    my $ms = migrate-source($src, :name('io.raku'), :safe-only(True));
+    is $ms<count>, 0, 'io --safe-only 排除 review/report-only → count=0';
+}
+
+# ---------- 8) report-only：role-submethod ----------
+{
+    my $src = q:to/RAKU/;
+role R {
+    submethod helper() { 1 }
+    method m() { 2 }
+}
+role R2 {
+    method only-method() { 3 }
+}
+class C does R {
+    submethod helper() { 4 }
+}
+RAKU
+    my $f = migrate-findings($src, :name('role.raku'));
+    ok $f<ok>, 'role fixture parse ok';
+    is $f<recipe_counts><role-submethod>, 1, 'role-submethod 命中 1（role 内 submethod；class/普通 method 不命中）';
+    my $fr = @($f<findings>)[0];
+    is $fr<line>, 2, 'role-submethod 定位第 2 行';
+    is $fr<safety>, 'report-only', 'role-submethod report-only';
+    nok migrate-source($src, :name('role.raku'))<changed>, 'role-submethod 不改写';
+}
+
+# ---------- 9) --safe-only / --rules 过滤（库层） ----------
+{
+    my $src = q:to/RAKU/;
+my $s = 42.perl;
+my $x = $*PERL;
+my @gone = unlink 'a', 'b';
+RAKU
+    my $all = migrate-source($src, :name('filter.raku'));
+    is $all<count>, 3, '过滤 fixture 默认 count=3';
+    is $all<applied>, 2, '过滤 fixture 默认 applied=2（safe）';
+    is $all<report_only>.elems, 0, '过滤 fixture 默认 report_only=0';
+    is $all<suggested>.elems, 1, '过滤 fixture 默认 suggested=1（unlink review）';
+    is $all<suggested>[0]<recipe>, 'io-multipath-unlink', '过滤 fixture suggested 为 io-multipath-unlink';
+
+    my $so = migrate-source($src, :name('filter.raku'), :safe-only(True));
+    is $so<count>, 2, '--safe-only count=2';
+    is ($so<recipe_counts><io-multipath-unlink> // 0), 0, '--safe-only 排除 review';
+    is $so<report_only>.elems, 0, '--safe-only report_only=0';
+    is $so<suggested>.elems, 0, '--safe-only suggested=0';
+
+    my $one = migrate-source($src, :name('filter.raku'), :rules('perl-var-to-raku'));
+    is $one<count>, 1, '--rules=perl-var-to-raku count=1';
+    is $one<applied>, 1, '--rules=perl-var-to-raku applied=1';
+    ok $one<after>.contains('$*RAKU'), '$*PERL→$*RAKU';
+    ok $one<after>.contains('42.perl'), '未选中的 perl-to-raku 不改';
+    ok $one<after>.contains("unlink 'a', 'b'"), '未选中的 io 不改';
+}
+
+# ---------- 10) CLI 目录批量：--check 预览、--diff、--write、--rules/--safe-only ----------
+my $proj = $tmp.add('proj');
+$proj.mkdir;
+($proj.add('lib')).mkdir;
+my $app = $proj.add('app.raku');
+$app.spurt(q:to/RAKU/, :enc('utf8'));
+my $s = 42.perl;
+my $x = $*PERL;
+my $p = Perl.new;
+my @gone = unlink 'a', 'b';
+say $s.perl;
+RAKU
+my $pmfile = $proj.add('lib/Legacy.pm');
+$pmfile.spurt(q:to/RAKU/, :enc('utf8'));
+unit module Legacy;
+our sub legacy-helper() is export { 1 }
+RAKU
+my $clean = $proj.add('clean.raku');
+$clean.spurt("say 1;\n", :enc('utf8'));
+
+{
+    my %r = run-cli('migrate', $proj.Str, '--check', '--json');
+    is %r<exitcode>, 1, 'CLI migrate 目录 --check 有 findings exit 1';
+    my $j = from-json(%r<out>);
+    ok $j<ok>, '目录 check（仅 findings，无 parse 失败）ok=true';
+    is $j<kind>, 'migrate', '目录 migrate kind';
+    is $j<files>, 3, '目录扫描 3 个文件（app.raku / lib/Legacy.pm / clean.raku）';
+    is $j<count>, 6, '目录总 findings=6（3 类 safe: perl+var+new+第2个perl=4? 见下）';
+    ok $j<changed>, '目录 --check changed=true（有可应用改动）';
+    is $j<written>, 0, '目录 --check written=0';
+    is $j<report_only>, 1, '目录 report-only=1（Legacy.pm 扩展名）';
+    is $j<suggested>, 1, '目录 suggested=1（app.raku unlink review）';
+    is $j<failed_files>, 0, '目录 --check failed_files=0';
+    ok $app.slurp.contains('42.perl'), '目录 --check 不修改 app.raku';
+    ok $pmfile.slurp.contains('Legacy'), '目录 --check 不修改 Legacy.pm';
+    my $res-app = @($j<results>).first({ .<source> eq 'app.raku' });
+    ok $res-app.defined, '目录结果含 app.raku';
+    ok $res-app<changed>, 'app.raku changed=true（预览）';
+    my $res-pm = @($j<results>).first({ .<source> eq 'lib/Legacy.pm' });
+    ok $res-pm.defined, '目录结果含 lib/Legacy.pm';
+    is $res-pm<findings>[0]<recipe>, 'pm-extension', 'Legacy.pm 命中 pm-extension';
+    my $res-clean = @($j<results>).first({ .<source> eq 'clean.raku' });
+    ok $res-clean.defined, '目录结果含 clean.raku';
+    is $res-clean<count>, 0, 'clean.raku 无 findings';
+}
+{
+    # --diff 文本（预览）含 unified diff；不落盘
+    my %r = run-cli('migrate', $proj.Str, '--rules=perl-var-to-raku', '--diff');
+    is %r<exitcode>, 0, 'CLI migrate 目录 --rules --diff 预览 exit 0';
+    ok %r<out>.contains('--- a/app.raku'), '目录 --diff 含 unified diff 头';
+    ok %r<out>.contains('+my $x = $*RAKU;'), '目录 --diff 含修复行';
+    ok %r<out>.contains('app.raku'), '目录文本输出含相对路径';
+    ok $app.slurp.contains('my $x = $*PERL;'), '目录 --diff 不落盘';
+}
+{
+    # --safe-only --write JSON：只落盘 app.raku 的 safe 编辑；Legacy.pm 只报告不改
+    my %r = run-cli('migrate', $proj.Str, '--safe-only', '--write', '--json');
+    is %r<exitcode>, 0, 'CLI migrate 目录 --safe-only --write exit 0';
+    my $j = from-json(%r<out>);
+    ok $j<ok>, '目录 --safe-only --write ok=true';
+    is $j<written>, 1, '目录 --safe-only --write written=1';
+    is $j<changed_files>, 1, '目录 --safe-only --write changed_files=1';
+    is $j<applied>, 4, '目录 --safe-only --write applied=4（2 perl + var + new）';
+    is $j<report_only>, 0, '目录 --safe-only report_only=0';
+    ok $app.slurp.contains('42.raku'), '目录 --write 落盘 .perl→.raku';
+    ok $app.slurp.contains('$*RAKU'), '目录 --write 落盘 $*PERL→$*RAKU';
+    ok $app.slurp.contains('Raku.new'), '目录 --write 落盘 Perl.new→Raku.new';
+    ok !$app.slurp.contains('42.perl'), '目录 --write 无 42.perl 残留';
+    ok $app.slurp.contains("unlink 'a', 'b'"), '目录 --write 不动 report-only io 调用';
+    ok $pmfile.slurp.contains('Legacy'), '目录 --write 不改 .pm 文件（仅报告扩展名）';
+    ok $clean.slurp.contains('say 1;'), '目录 --write 不改 clean.raku';
+}
+{
+    # 写后：--safe-only --check 应该 0 findings 且 exit 0；默认 --check 仍因 report-only exit 1
+    my %r = run-cli('migrate', $proj.Str, '--safe-only', '--check', '--json');
+    is %r<exitcode>, 0, '目录写后 --safe-only --check exit 0';
+    my $j = from-json(%r<out>);
+    is $j<count>, 0, '目录写后 --safe-only count=0';
+    is $j<applied>, 0, '目录写后 --safe-only applied=0';
+
+    my %r2 = run-cli('migrate', $proj.Str, '--check', '--json');
+    is %r2<exitcode>, 1, '目录写后默认 --check 因 report-only findings exit 1';
+    my $j2 = from-json(%r2<out>);
+    is $j2<count>, 2, '目录写后默认 count=2（app unlink review + Legacy.pm）';
+    is $j2<report_only>, 1, '目录写后 report_only=1';
+    is $j2<suggested>, 1, '目录写后 suggested=1';
+
+    my %r3 = run-cli('migrate', $proj.Str, '--rules=perl-to-raku,perl-var-to-raku,perl-new-to-raku', '--check', '--json');
+    is %r3<exitcode>, 0, '目录写后 --rules=safe 子集 --check exit 0';
+    is from-json(%r3<out>)<count>, 0, '目录写后 safe 子集 count=0';
+}
+
+# ---------- 11) CLI 目录批量含 parse 失败文件：不写失败文件，但安全文件仍可写；exit 1 ----------
+{
+    my $dir = $tmp.add('proj-macro');
+    $dir.mkdir;
+    my $okf = $dir.add('good.raku');
+    $okf.spurt("say 42.perl;\n", :enc('utf8'));
+    my $badf = $dir.add('macro.raku');
+    $badf.spurt(q:to/RAKU/, :enc('utf8'));
+use experimental :macros;
+macro m() { quasi { 42 } }
+say m();
+RAKU
+    my %r = run-cli('migrate', $dir.Str, '--write', '--json');
+    is %r<exitcode>, 1, '目录含 parse 失败文件 --write exit 1';
+    my $j = from-json(%r<out>);
+    nok $j<ok>, '目录含 parse 失败 ok=false';
+    is $j<written>, 1, '目录 still 写入 good.raku（written=1）';
+    is $j<failed_files>, 1, 'failed_files=1';
+    ok $okf.slurp.contains('42.raku'), 'good.raku 已写入';
+    ok $badf.slurp.contains('macro m()'), 'macro.raku 未修改';
+    my $bad-res = @($j<results>).first({ .<source> eq 'macro.raku' });
+    ok $bad-res.defined && !$bad-res<ok>, 'macro.raku 结果 ok=false';
+    is $bad-res<stage>, 'parse', 'macro.raku stage=parse';
+    ok $bad-res<count> >= 2, 'macro.raku 仍返回词法 findings';
+}
+
+# ---------- 11b) CLI review 配方：默认 suggested 不落盘，--unsafe --write 应用 ----------
+{
+    my $rdir = $tmp.add('proj-review');
+    $rdir.mkdir;
+    my $rf = $rdir.add('clean.raku');
+    $rf.spurt("my \@gone = unlink 'a', 'b';\nsay \@gone;\n", :enc('utf8'));
+    {
+        my %r = run-cli('migrate', $rdir.Str, '--write', '--json');
+        is %r<exitcode>, 0, 'CLI review 默认 --write exit 0（无 unsafe）';
+        my $j = from-json(%r<out>);
+        is $j<written>, 0, 'CLI review 默认不落盘';
+        is $j<applied>, 0, 'CLI review 默认 applied=0';
+        is $j<suggested>, 1, 'CLI review 默认 suggested=1';
+        ok $rf.slurp.contains("unlink 'a', 'b'"), 'CLI review 默认源码不变';
+    }
+    {
+        my %r = run-cli('migrate', $rdir.Str, '--unsafe', '--write', '--json');
+        is %r<exitcode>, 0, 'CLI review --unsafe --write exit 0';
+        my $j = from-json(%r<out>);
+        is $j<written>, 1, 'CLI review --unsafe 落盘 1 文件';
+        is $j<applied>, 1, 'CLI review --unsafe applied=1';
+        ok $rf.slurp.contains("('a', 'b').grep(*.IO.unlink)"), 'CLI review --unsafe 写入补丁';
+        nok $rf.slurp.contains("unlink 'a', 'b'"), 'CLI review --unsafe 旧调用消失';
+    }
+}
+
+# ---------- 12) CLI 错误路径 ----------
+{
+    my %bad-rule = run-cli('migrate', $proj.Str, '--rules=nope', '--json');
+    is %bad-rule<exitcode>, 2, 'CLI migrate 未知 recipe exit 2';
+    nok from-json(%bad-rule<out>)<ok>, 'CLI migrate 未知 recipe ok=false';
+    ok from-json(%bad-rule<out>)<error>.contains('nope'), 'CLI migrate 未知 recipe 错误说明';
+
+    my %bad-target = run-cli('migrate', $proj.Str, '--target=9.z', '--json');
+    is %bad-target<exitcode>, 2, 'CLI migrate 未知 target exit 2';
+
+    my %conf1 = run-cli('migrate', $proj.Str, '--check', '--write', '--json');
+    is %conf1<exitcode>, 2, 'CLI migrate --check/--write 互斥 exit 2';
+    my %conf2 = run-cli('migrate', $proj.Str, '--safe-only', '--unsafe', '--json');
+    is %conf2<exitcode>, 2, 'CLI migrate --safe-only/--unsafe 互斥 exit 2';
+
+    my %miss = run-cli('migrate', $tmp.add('no-such-dir').Str, '--json');
+    is %miss<exitcode>, 2, 'CLI migrate 路径不存在 exit 2';
+    nok from-json(%miss<out>)<ok>, 'CLI migrate 路径不存在 ok=false';
+}
+
+# ---------- 13) 单文件 CLI 仍兼容（--check/--write/--json） ----------
+{
+    my $sf = $tmp.add('single.raku');
+    $sf.spurt("my \$x = \$*PERL;\nsay \$x;\n", :enc('utf8'));
+    my %r = run-cli('migrate', $sf.Str, '--check', '--json');
+    is %r<exitcode>, 1, '单文件 CLI 新配方 --check exit 1';
+    my $j = from-json(%r<out>);
+    is $j<files>, 1, '单文件 files=1';
+    is $j<count>, 1, '单文件 count=1';
+    is $j<findings>[0]<recipe>, 'perl-var-to-raku', '单文件 findings recipe';
+    my %rw = run-cli('migrate', $sf.Str, '--write', '--json');
+    is %rw<exitcode>, 0, '单文件 CLI --write exit 0';
+    ok $sf.slurp.contains('$*RAKU'), '单文件 --write 落盘';
+    my %rc = run-cli('migrate', $sf.Str, '--check', '--json');
+    is %rc<exitcode>, 0, '单文件写后 --check exit 0';
+    is from-json(%rc<out>)<count>, 0, '单文件写后 count=0';
+}
+
+done-testing;

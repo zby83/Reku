@@ -1,5 +1,112 @@
 # Changes
 
+## 1.16.0 - 2026-12-18
+
+- **Migrate review 配方 + AST 收尾（schema / shell / stats / 目录批量 / 选项）**
+  - **Migrate review 配方**：
+    - 新增 `io-multipath-unlink`（`review`）：`unlink`/`rmdir` 多位置参数调用生成补丁 `(args).grep(*.IO.unlink|rmdir)`；默认进 `suggested` 不落盘，`migrate --unsafe --write` 才应用；JSON 同时保留 `report_only` 的 `chmod`/`chown` 旧签名检测（`io-multipath-deprecated`）。配方总数 10（safe 3 + review 1 + report-only 6）。
+  - **AST schema**：新增 `docs/rakuast-json-v1.schema.json`（JSON Schema 2020-12；node required/互斥 stability+fields vs unsupported、range/span/source 约束），`t/26` 用真实产物逐项对照约束。
+  - **AST Stats**：新增 `Reku::AST::Stats`（`ast-stats($target, :top)` / `stats-for-parsed`）：文件/目录批量统计 `by_type`、`by_stability`、`unsupported`、`no_range`、`top`、`parse_errors`；CLI `reku ast stats <文件|目录> [--top=N] [--json]` 与 `reku ast dump <文件|目录> --stats [--json]`。
+  - **AST Shell**：新增 `Reku::AST::Shell` 与 `reku ast shell [文件]`：管道/交互 REPL，支持 `.load <file>`、`query <selector>`、`node <id|path>`、`deparse <id|path>`、`tree [id|path]`、`.help`、`.quit/.exit`；无 TTY 时不打印提示符。
+  - **AST dump/query 收尾**：
+    - `ast dump <目录> --format=json|jsonl|tree` 目录批量（JSON `kind=dump-batch`，每文件 ok/doc 或 error）；`--stable-only` 仅保留全 stable 祖先链并重编号 id/parent/children（`Serialize::stable-only` / `dump-doc-json` / `dump-doc-jsonl`）。
+    - `ast query <selector> <文件|目录> [--limit=N] [--with-span] [--json]`：目录批量匹配带 `file`；`--limit` 截断并回报 `total`/`count`/`limit`；`--with-span` 带 `span.text`；`Query::query` 输出有 span 时附带 span。
+  - **roundtrip `--forgiving=FILE`**：known-fail 清单（支持 `#` 注释、路径后缀匹配）标记 `known_fail`，不计入 `failed_count`，并汇总 `known_fail_count`。
+  - **测试**：新增 `t/26-ast-finish.rakutest`（103 断言：schema JSON 校验、Stats 库/CLI、stable-only、shell 管道、dump/query 目录批量与选项、roundtrip forgiving）；`t/16-migrate.rakutest` 更新并扩至 190 断言（含 review 默认/`--unsafe`/CLI 落盘）。
+
+## 1.15.0 - 2026-12-18
+
+- **`Reku::Workspace` 项目索引 + 跨文件导出符号重命名**
+  - 新增 `Reku::Workspace`（`lib/Reku/Workspace.rakumod`）：`Reku::Workspace.new.index($root)` / `workspace-index($root)` 返回 JSON 索引 `schema=reku-workspace-1`：
+    - `files`（相对路径）、`modules`（模块名→文件）、`symbols`（module/class/role/grammar/package/subroutine/method/submethod/variable，带 `qualified`、`package`、`scope`、`file/from/to/line/col`、`exported/default_export`）；
+    - `references`（`call` / `qualified-call` / `method-call` / `variable-ref`，含包上下文与位置）；
+    - `imports`（每个文件 `use`/`require` 的模块名、位置）、`parse_errors`、`unresolved`、`counts`。
+    - 解析失败的文件记录到 `parse_errors` 不中断其余文件索引。
+  - 重写 `Reku::Rename` 基于 Workspace 索引：
+    - 变量重命名保持原有保守行为（文件内唯一声明 + `Var::Lexical` 引用；EVAL/间接查名拒绝；新增目标作用域同名变量冲突检查）。
+    - 跨文件导出 sub：支持裸名或 `Package::old` 限定旧名；改名声明 token、同文件/同包未限定调用、任意文件 `Package::old` 限定调用（只替换末段 token）、以及导入模块文件中的未限定调用和 `&old` 可调用引用。
+    - 跨文件解析：仅当目标 sub 为默认 `is export` 且调用方文件 `use` 了该模块时改未限定调用；调用方同时导入多个默认导出同名 sub 的模块时保守报歧义；目标作用域已有同名 sub 拒绝。
+    - 移除原 CLI 单文件/跨文件验证受磁盘旧导出符号影响的问题：改为把修改后的工作区铺到临时目录，用干净子进程重新 Parse 每个变更文件（模块与消费方都验证）；结果 `files[].syntax_ok/error` 反映验证结果。
+    - 标识符校验支持 Raku 连字符（如 `ok-sub`，不允许末尾 `-`）。
+  - 测试：新增 `t/17-rename.rakutest`（101 断言：Workspace 索引/parse 错误、跨文件导出改名 6 edits、限定 old、冲突/歧义、非导出限定调用、临时工作区验证、CLI dry-run/--write/--json）；`t/24-rename.rakutest` 保持通过。
+
+## 1.14.0 - 2026-12-18
+
+- **`reku migrate` 扩充 6.e 配方（9 条：3 safe + 6 report-only）与目录批量支持**
+  - `Reku::Migrate::recipes()` 返回 9 条配方（均带 `target/safety/since/description/doc` 来源）：
+    - safe 自动改写：`perl-to-raku`（`.perl`→`.raku`）、`perl-var-to-raku`（`$*PERL`→`$*RAKU`）、`perl-new-to-raku`（`Perl.new`→`Raku.new`，跳过自定义 `Perl` 类与 `Foo::Perl.new`/`$x.Perl.new`）。
+    - report-only：`macro-removed`、`experimental-macros`、`p5tie-removed`（parse 失败时也做词法兜底，先屏蔽注释/字符串）、`pm-extension`（`.pm` 文件扩展名）、`io-multipath-deprecated`（`unlink/rmdir/chmod/chown` 多参数/旧签名，排除命名参数避免误报新式 `chmod 'a', :mode(...)`）、`role-submethod`（role 内 `submethod` 不再组合进 class）。
+  - `migrate-findings`：返回 `findings/count/recipe_counts`；新增 `rules` 过滤；`.perl` 配方在文件自定义 `method perl` 时保守跳过；parse 失败仍返回词法 findings 并保留 `ok=false/stage=parse/error`。
+  - `migrate-source`：新增 `rules` / `safe-only` / `unsafe`；默认只应用 safe，report-only 仅报告，review 进 `suggested`（首批无 review 配方）；输出 `suggested`/`report_only`/`recipe_counts` 等字段，幂等保持 0 残留。
+  - CLI `reku migrate <文件|目录>`：支持目录批量（`Reku::SourceFiles` 发现、相对路径、项目 `lib/` 注册、逐文件读写/失败隔离）、`--check`/`--write`/`--diff`/`--safe-only`/`--unsafe`/`--rules=a,b`/`--json`；单文件兼容既有契约，汇总 JSON 包含 `files/count/changed/changed_files/written/applied/suggested/report_only/failed_files/results/findings`。
+  - 测试：新增 `t/16-migrate.rakutest`（159 断言：配方表/3 类 safe 正反例与幂等/全部 report-only 配方与误报边界/`--safe-only`/`--rules`/目录批量 check-diff-write/parse 失败文件不阻断其他文件写入/CLI 错误路径/单文件兼容）；`t/23-fix-migrate.rakutest` 保持通过。
+
+## 1.13.0 - 2026-12-18
+
+- **扩充 `reku fix` 安全规则（5 条规则，3 条无条件 safe + 1 条条件 safe）**
+  - `unused-use` 条件安全：目标模块经 AST 判定为“纯声明模块”（无任何 phaser、无 use/require、无 is export/is rw 之外的 trait、顶层/包体只含子例程/类/role/grammar/module 声明或纯字面量初始化的变量声明）时，`reku fix` 自动以 `safe` 应用删除；含 `BEGIN`/其他 `use`/非字面量初始化等加载期副作用时保持 `review`（需 `--unsafe`），`--safe-only` 也排除之。模块解析失败或不在项目 `lib/` 下按 `review` 处理（宁漏勿误）。
+  - 新增 `perl-to-raku`（safe）：`.perl` 方法调用 → `.raku`；同步新增对应 lint 规则 `perl-to-raku`（`.perl` 弃用诊断；文件自身声明 `method perl` 时保守跳过整文件）。Fix 用 Call::Method 的 origin span 精确定位方法名 token（不碰字符串/注释）。
+  - 新增 `perl-var-to-raku`（safe）：`$*PERL` → `$*RAKU`，同步新增 lint 规则 `perl-var-to-raku`（只匹配 `RakuAST::Var::Dynamic` 且原文恰为 `$*PERL`）。
+  - `Reku::Lint` 六规则：`unused-use`、`missing-type`、`prefer-bind`、`bind-then-write`、`perl-to-raku`、`perl-var-to-raku`。
+  - 测试 `t/15-fix.rakutest` 扩至 354 断言：规则注册表、纯声明模块 safe / 非纯模块（phaser、use、非字面量初始化）review、新 safe 规则正反例与幂等、`--safe-only`/`--unsafe` 策略、CLI 落盘与二次运行幂等。
+
+## 1.12.0 - 2026-12-18
+
+- **`reku fix` 闭环：诊断 → 规划 → 应用 → 验证 → 幂等复检**
+  - `Reku::Fix` 新增规则注册表 `fix-rules()`：`bind-then-write`（safe，`my $x := <值>` 后被改写 → `:=` 改回 `=`）、`unused-use`（review，删除未使用的本地 `use` 行/语句，保留 BOM/CRLF 与同行其他代码）、`prefer-bind`（review，`=` 改 `:=`）；`missing-type` 等无确定性改写，不进入自动修复表。
+  - `plan-fixes`：根据 lint findings 与 RakuAST 节点（变量声明初始化器 origin / use 语句 origin）生成 `TextEdit`，不靠文本猜测；支持 `--rules` 子集与 `include-review`。
+  - `fix-file`：按策略应用编辑（默认仅 safe；`--unsafe` 同时应用 review；`--safe-only` 排除 review 建议），随后重新解析、用 `Reku::Lint::lint-text` 重跑 lint 对比（无新增诊断 + 目标诊断消失 + 解析错误检查 + 幂等复检），输出 JSON 友好记录（含 0 基 range）与 unified diff。
+  - `Reku::Lint` 新增 `lint-text` 文本级入口（`lint-one` 委托它），供 Fix 验证复用。
+  - CLI `reku fix [目录|文件] [--rules=a,b] [--safe-only] [--unsafe] [--dry-run] [--write] [--diff] [--json] [--staged] [--jobs=N]`：默认 dry-run，有待应用 safe 编辑退出码 1；`--write` 仅写入验证通过的改动；review 默认进 `suggested`，需 `--unsafe` 落盘；`schema=rakuast-json-1, kind=fix`。
+  - 修复 Unicode 细节：Raku 把 CRLF 当单字素，行首/行尾/range 行号计算同时识别 LF 与 CRLF，BOM 首行删除时保留 BOM。
+  - 测试 `t/15-fix.rakutest`：240 断言（规则 3 正例 + 多反例/幂等；策略组合；CRLF/BOM；CLI dry-run/--diff/--write/--unsafe/--rules/错误路径/parse-error/--staged）。
+
+## 1.11.0 - 2026-12-18
+
+- **依赖图增强：`Reku::Reach::deps-graph` + `reku deps [目录] [--json]`**
+  - 对项目 `lib/` 全部 provides 模块并行跑解析子进程（复用 Reach 的 CHILD-DRIVER，提取 `Statement::Use` / `Statement::Require`（含 `require ::("Literal")`）依赖）。
+  - 输出 schema `reku-deps-1`：`modules`（module => `{file, deps}`）、`reverse_dependencies`（dep => 依赖它的模块列表）、`confidence`、`unresolved`。
+  - 解析失败模块返回 `error` 并计入 `unresolved`/`confidence=static-incomplete`，不中断其他模块。
+  - 测试 `t/25-deps.rakutest`：18 断言（图/反向边/CLI/错误路径）。
+
+## 1.10.0 - 2026-12-18
+
+- **`Reku::Rename`：保守符号重命名 MVP**
+  - 变量（`$x`/`@a`/`%h`）：仅当目标文件内该名字只有 1 个非 has 声明；含 EVAL/间接查名（`::`）时拒绝；声明 token 在声明 span 内定位 + 全部 `Var::Lexical` 引用 range 改写；保留 sigil 校验。
+  - 子例程（标识符）：工作区扫描 `SourceFiles`；要求 `Sub` 声明唯一；改写 `Sub` 声明名与 `Call::Name*` 调用的 `Name` 节点；同名方法不参与。
+  - 所有改动经 `apply-edits` + reparse 验证；返回 `edits`（declaration/reference/call）、按文件 `diff/after/syntax_ok`。
+  - CLI：`reku rename <旧名> <新名> [目录] [--write] [--json]`（默认 dry-run；`--write` 才落盘；找不到/歧义/非法/EVAL 拒绝并说明）。
+  - 测试：`t/24-rename.rakutest`（46 断言）。
+
+## 1.9.0 - 2026-12-18
+
+- **AST 渲染/错误解释/reducer + Fix/Migrate 起步**
+  - `Reku::AST::Render`：`render-tree` / `render-dot` / `render-mermaid` / `render-html`（自包含单文件 HTML，内联 CSS/JS、节点树+字段+源码高亮、类型过滤；无外部 URL）；CLI `reku ast dump --format=dot|mermaid|html`。
+  - `Reku::AST::Errors` + CLI `reku ast explain-error <file> [--json]`：解析错误消息、疑似行/列（含前缀可解析回溯）、上下文行与 current 标记、last_parseable_line。
+  - `Reku::AST::Reduce` + CLI `reku ast reduce <file> --kind=parse-error|deparse-fail|roundtrip-fail [--max-seconds=30] [--out=FILE] [--json]`：有界行级贪心缩减（attempt cap 400）；只解析/DEPARSE 不执行用户程序。
+  - `Reku::Fix`：`fix-source`（Edit 应用 + 重新解析语法验证）。
+  - `Reku::Migrate`：配方框架 + 6.e 配方 `perl-to-raku`（Call::Method 的 `.perl` → `.raku`，字符串内不误报；经 Fix 语法验证 + unified diff）；CLI `reku migrate <file> [--target=6.e] [--check|--write] [--json]`（check 有 findings 退出码 1）。
+  - 测试：`t/22-ast-render-errors-reduce.rakutest`（51 断言）、`t/23-fix-migrate.rakutest`（39 断言）。
+
+## 1.8.0 - 2026-12-18
+
+- **AST 查询/定位/对比/往返 + 统一编辑层**
+  - `Reku::AST::Query`：selector v1（类型短名/全名、`[field=value]`、`>` 直接子、`..` 后代、`*` 通配）；`query` / `find-at`（0 基行列最内层节点+祖先链）/ `find-node`（id 或点分路径）。
+  - CLI：`reku ast query <selector> <file>`、`reku ast at <file:line:col>`（1 基行列输入）、`reku ast show <file> <id|path>`；支持 `--json`。
+  - `Reku::AST::Diff`：结构化 diff（字段变化/同类型配对/增删/同父级 moved；忽略 range/空白/注释）；`diff-docs` / `equal-docs`；`roundtrip-source`（`.AST→DEPARSE→.AST` 结构比较）。
+  - CLI：`reku ast compare <a> <b>`（有差异退出码 1；`--json`）、`reku ast roundtrip <file|dir>`（目录遍历、`--json` 汇总）。
+  - `Reku::Edit`：`TextEdit`/`ApplyResult`、`text-edit`、`apply-edits`（降序应用、冲突/越界跳过、CRLF/BOM 逐字符保真）、`detect-conflicts`、`unified-diff`（行级 LCS + context hunk）。
+  - 测试：`t/14-edit.rakutest`（43 断言）、`t/20-ast-query.rakutest`（49 断言）、`t/21-ast-diff-roundtrip.rakutest`（39 断言）。
+
+## 1.7.0 - 2026-12-17
+
+- **AST 工具方向第一步：`Reku::AST::Schema` + `Reku::AST::Serialize` + `reku ast dump`**
+  - `Reku::AST::Schema`：`rakuast-json-1` schema 版本；稳定子集分级（stable / provisional / unsupported）；字段投影表（VarDeclaration::Simple / 字面量 / Name / Call::* / ApplyInfix / Infix / Assignment / Sub/Method/Class / Parameter / Type::Simple 等），未知节点统一 `unsupported: true` 不输出 fields。
+  - `Reku::AST::Serialize`：`serialize`（Hash）、`dump-json`（JSON）、`dump-jsonl`（header + 每行节点）、`dump-tree`（文本树）；节点先序 id、parent/children、0 基行列 + from/to range（无 origin → null）、`--span`（200 字符截断标记）。
+  - CLI：`reku ast dump <文件> [--format=json|jsonl|tree] [--out=FILE] [--compact] [--span]`；失败路径 JSON `ok=false` 与退出码 2/1。
+  - 测试：`t/18-ast-schema.rakutest`（65 断言）、`t/19-ast-cli.rakutest`（28 断言）；META6 provides / README / 本文档同步。
+  - 方向文档：`docs/AST-TOOLING-ROADMAP.md`。
+
 ## 1.6.0 - 2026-12-17
 
 - **CLI/JSON 契约固化（RakuPM 工具链整合 T0.2）**：

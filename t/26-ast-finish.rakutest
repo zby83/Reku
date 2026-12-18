@@ -1,0 +1,320 @@
+use Test;
+use lib 'lib';
+use JSON::Fast;
+use Reku::Parse;
+use Reku::AST::Serialize;
+use Reku::AST::Stats;
+
+# v1.16.x —— AST 收尾：schema JSON、Stats、Shell、目录批量 dump/query、
+# --stable-only / --stats / --limit / --with-span / roundtrip --forgiving。
+
+my $raku := $*EXECUTABLE.absolute.Str;
+my $cli := $*PROGRAM.IO.parent.parent.add('bin/reku.raku').absolute.Str;
+my $root = $*PROGRAM.IO.parent.parent;
+
+my $tmp = $*TMPDIR.add("reku-ast-finish-{$*PID}-" ~ now.floor);
+$tmp.mkdir;
+END {
+    if $tmp.d {
+        sub rm(IO::Path $d) {
+            for $d.dir -> $c { $c.d ?? rm($c) !! (try $c.unlink) }
+            try $d.rmdir;
+        }
+        rm($tmp);
+    }
+}
+
+sub run-cli(*@args --> Hash) {
+    my $p = run $raku, $cli, |@args, :out, :err;
+    %( exitcode => $p.exitcode, out => $p.out.slurp(:close), err => $p.err.slurp(:close) );
+}
+
+sub run-cli-stdin(Str:D $input, *@args --> Hash) {
+    my $proc = Proc::Async.new($raku, $cli, |@args, :w);
+    my Str $out = '';
+    my Str $err = '';
+    $proc.stdout.tap(-> $c { $out ~= $c });
+    $proc.stderr.tap(-> $c { $err ~= $c });
+    my $promise = $proc.start;
+    $proc.write($input.encode('utf8'));
+    $proc.close-stdin;
+    my $status = await $promise;
+    %( exitcode => $status.exitcode, out => $out, err => $err );
+}
+
+# ---------- 1) docs/rakuast-json-v1.schema.json 存在且与产物一致 ----------
+{
+    my $schema-file = $root.add('docs/rakuast-json-v1.schema.json');
+    ok $schema-file.e, 'docs/rakuast-json-v1.schema.json 存在';
+    my $schema = from-json($schema-file.slurp(:enc('utf8')));
+    is $schema<$schema>, 'https://json-schema.org/draft/2020-12/schema', 'schema 使用 JSON Schema 2020-12';
+    is $schema<properties><schema><const>, 'rakuast-json-1', 'schema const=rakuast-json-1';
+    is-deeply @($schema<required>).List.sort.List,
+        ('compiler', 'nodes', 'root', 'schema', 'source').List, '顶层 required 完整';
+    is-deeply @($schema<$defs><node><required>).List.sort.List,
+        ('children', 'id', 'parent', 'range', 'type').List, 'node required 完整';
+
+    # 用 sample 产物逐项对照 schema 约束（不引入外部 JSON Schema 库）
+    my $p = Reku::Parse::parse("my \$x = 1;\nsay \$x;\n", :name('s.raku'));
+    my $doc = serialize($p);
+    ok $schema<required>.first('schema').defined, 'schema required 含 schema';
+    is $doc<schema>, 'rakuast-json-1', '产物 schema 匹配';
+    like $doc<source><sha1>, /^ <[0..9a..f]> ** 40 $/, 'source.sha1 匹配 pattern';
+    my %ids = @($doc<nodes>).map({ .<id> => True });
+    my Bool $all-ok = True;
+    for @($doc<nodes>) -> $n {
+        $all-ok &&= $n<id> ~~ Int && $n<id> >= 0;
+        $all-ok &&= ($n<type> // '') ~~ Str && $n<type>.chars > 0;
+        $all-ok &&= !$n<parent>.defined || (%ids{$n<parent>}:exists);
+        for @($n<children> // ()) -> $c { $all-ok &&= %ids{$c}:exists }
+        if $n<range>.defined {
+            my $r = $n<range>;
+            $all-ok &&= @($r<start>).elems == 2 && @($r<end>).elems == 2;
+            $all-ok &&= $r<from> ~~ Int && $r<to> ~~ Int && $r<to> >= $r<from>;
+        }
+        if $n<unsupported> {
+            $all-ok &&= !$n<stability>.defined && !$n<fields>.defined;
+        }
+        else {
+            my Str $stb = ($n<stability> // '').Str;
+            $all-ok &&= ($stb eq 'stable' || $stb eq 'provisional');
+            $all-ok &&= $n<fields> ~~ Hash;
+        }
+    }
+    ok $all-ok, 'sample 产物满足 schema 的 node 约束（id/type/parent/children/range/stability 互斥）';
+}
+
+# ---------- 2) Reku::AST::Stats 与 CLI stats / dump --stats ----------
+my $sdir = $tmp.add('stats');
+$sdir.mkdir;
+my $s1 = $sdir.add('a.raku');
+$s1.spurt("my \$x = 1;\nsay \$x;\n", :enc('utf8'));
+my $s2 = $sdir.add('b.raku');
+$s2.spurt(q:to/RAKU/, :enc('utf8'));
+sub foo($a) { say $a }
+foo(1);
+RAKU
+{
+    my $st = ast-stats($sdir.Str, :top(3));
+    is $st<schema>, 'rakuast-json-1', 'Stats schema=rakuast-json-1';
+    is $st<kind>, 'stats', 'Stats kind=stats';
+    ok $st<ok>, 'Stats ok=true';
+    is $st<files>, 2, 'Stats files=2';
+    is $st<parsed_files>, 2, 'Stats parsed_files=2';
+    is $st<failed_files>, 0, 'Stats failed_files=0';
+    ok $st<nodes> > 10, 'Stats nodes > 10';
+    ok $st<chars> > 0, 'Stats chars > 0';
+    is @($st<top>).elems, 3, 'Stats --top=3 限制 top 长度';
+    ok @($st<top>)[0]<count> >= @($st<top>)[1]<count>, 'Stats top 按 count 降序';
+    my %bt = %($st<by_type>);
+    ok (%bt{'RakuAST::IntLiteral'} // 0) >= 1, 'Stats by_type 含 IntLiteral';
+    ok $st<by_stability><stable> > 0, 'Stats by_stability.stable > 0';
+    ok $st<by_stability><unsupported> >= 1, 'Stats by_stability.unsupported >= 1（隐式 Doc 节点）';
+    ok $st<no_range> >= 1, 'Stats no_range >= 1';
+}
+{
+    my %r = run-cli('ast', 'stats', $sdir.Str, '--json');
+    is %r<exitcode>, 0, 'CLI ast stats --json exit 0';
+    my $j = from-json(%r<out>);
+    is $j<kind>, 'stats', 'CLI ast stats kind=stats';
+    is $j<files>, 2, 'CLI ast stats files=2';
+    ok $j<nodes> > 10, 'CLI ast stats nodes > 10';
+}
+{
+    my %r = run-cli('ast', 'stats', $sdir.Str, '--top=2', '--json');
+    is %r<exitcode>, 0, 'CLI ast stats --top=2 exit 0';
+    is @(from-json(%r<out>)<top>).elems, 2, 'CLI ast stats --top=2 生效';
+}
+{
+    my %r = run-cli('ast', 'stats', $sdir.Str);
+    is %r<exitcode>, 0, 'CLI ast stats 文本 exit 0';
+    ok %r<out>.contains('stats '), 'CLI ast stats 文本含 stats';
+    ok %r<out>.contains('stability:'), 'CLI ast stats 文本含 stability';
+}
+{
+    my %r = run-cli('ast', 'dump', $s1.Str, '--stats', '--json');
+    is %r<exitcode>, 0, 'CLI ast dump --stats --json exit 0';
+    my $j = from-json(%r<out>);
+    is $j<kind>, 'stats', 'CLI ast dump --stats kind=stats';
+    is $j<files>, 1, 'CLI ast dump --stats files=1';
+}
+{
+    my $bad-dir = $tmp.add('stats-bad');
+    $bad-dir.mkdir;
+    $bad-dir.add('bad.raku').spurt('sub foo( {' ~ "\n", :enc('utf8'));
+    my %r = run-cli('ast', 'stats', $bad-dir.Str, '--json');
+    is %r<exitcode>, 1, 'CLI ast stats 含 parse 失败 exit 1';
+    my $j = from-json(%r<out>);
+    nok $j<ok>, 'CLI ast stats parse 失败 ok=false';
+    is $j<failed_files>, 1, 'CLI ast stats failed_files=1';
+    is @($j<parse_errors>).elems, 1, 'CLI ast stats parse_errors=1';
+}
+
+# ---------- 3) --stable-only（只保留全 stable 祖先链并重编号） ----------
+{
+    my $p = Reku::Parse::parse("my \$x = 1;\nsay \$x;\n", :name('s.raku'));
+    my $doc = serialize($p);
+    my $stable = stable-only($doc);
+    ok $stable<stable_only>, 'stable-only 标记 stable_only=true';
+    my @nodes = @($stable<nodes>);
+    ok @nodes.elems > 0, 'stable-only 非空';
+    ok @nodes.elems < @($doc<nodes>).elems, 'stable-only 剪掉 unsupported/provisional 子节点';
+    ok (@nodes.grep({ (.<stability> // '') ne 'stable' }).elems == 0), 'stable-only 所有节点 stability=stable';
+    ok (@nodes.grep({ .<unsupported> }).elems == 0), 'stable-only 无 unsupported';
+    my %ids = @nodes.map({ .<id> => True });
+    my Bool $links-ok = True;
+    for @nodes -> $n {
+        $links-ok &&= !$n<parent>.defined || (%ids{$n<parent>}:exists);
+        for @($n<children> // ()) -> $c { $links-ok &&= %ids{$c}:exists }
+    }
+    ok $links-ok, 'stable-only parent/children 重编号后仍自洽';
+    is @nodes[0]<id>, 0, 'stable-only 根 id=0';
+}
+{
+    my %r = run-cli('ast', 'dump', $s1.Str, '--format=json', '--stable-only');
+    is %r<exitcode>, 0, 'CLI dump --stable-only exit 0';
+    my $j = from-json(%r<out>);
+    ok $j<stable_only>, 'CLI dump --stable-only 标记稳定';
+    ok (@($j<nodes>).grep({ (.<stability> // '') ne 'stable' }).elems == 0),
+        'CLI dump --stable-only 全节点 stable';
+    nok %r<out>.contains('unsupported'), 'CLI dump --stable-only 输出无 unsupported';
+}
+{
+    my %r = run-cli('ast', 'dump', $s1.Str, '--format=jsonl', '--stable-only');
+    is %r<exitcode>, 0, 'CLI dump jsonl --stable-only exit 0';
+    my @lines = %r<out>.trim.lines;
+    ok @lines.elems >= 2, 'CLI dump jsonl --stable-only 行数';
+    ok (@lines[1 .. *].grep({ from-json($_)<unsupported> }).elems == 0),
+        'CLI dump jsonl --stable-only 无 unsupported 节点';
+}
+
+# ---------- 4) shell：管道命令 .load/query/node/deparse/tree/.quit ----------
+{
+    my $sf = $tmp.add('shell.raku');
+    $sf.spurt(q:to/RAKU/, :enc('utf8'));
+my $x = 1;
+say $x;
+sub foo($a) { say $a }
+RAKU
+    my Str $script = ".load {$sf.Str}\n"
+        ~ "query Call[name=say]\n"
+        ~ "node 0\n"
+        ~ "deparse 0\n"
+        ~ "tree 0\n"
+        ~ ".help\n"
+        ~ ".quit\n"
+        ~ "query Call[name=say]\n";   # quit 后不应执行
+    my %r = run-cli-stdin($script, 'ast', 'shell');
+    is %r<exitcode>, 0, 'ast shell 管道 exit 0';
+    ok %r<out>.contains('loaded '), 'shell .load 提示 loaded';
+    ok %r<out>.contains('count: 2'), 'shell query Call[name=say] count=2';
+    ok %r<out>.contains('RakuAST::CompUnit'), 'shell node 0 输出 CompUnit';
+    ok %r<out>.contains('sub foo'), 'shell deparse 0 输出源码';
+    ok %r<out>.contains('[0] RakuAST::CompUnit'), 'shell tree 0 输出子树';
+    ok %r<out>.contains('commands:'), 'shell .help 输出命令表';
+    is %r<out>.indices('count: 2').elems, 1, 'shell .quit 后不再执行后续 query';
+}
+{
+    my $sf = $tmp.add('shell2.raku');
+    $sf.spurt("my \$y = 2;\nsay \$y;\n", :enc('utf8'));
+    my Str $script = "node 0\nquery Call[name=say]\ndeparse 0\n.quit\n";
+    my %r = run-cli-stdin($script, 'ast', 'shell', $sf.Str);
+    is %r<exitcode>, 0, 'ast shell <file> 初始载入 exit 0';
+    ok %r<out>.contains('RakuAST::CompUnit'), 'shell 初始文件 node 0 可用';
+    ok %r<out>.contains('count: 1'), 'shell 初始文件 query 可用';
+    ok %r<out>.contains('say $y'), 'shell 初始文件 deparse 可用';
+}
+{
+    my Str $script = "query Call\n.load nope.raku\n.unknown\n.quit\n";
+    my %r = run-cli-stdin($script, 'ast', 'shell');
+    is %r<exitcode>, 0, 'ast shell 错误命令不崩 exit 0';
+    ok %r<out>.contains('尚未载入文件'), 'shell 未载入时 query 提示';
+    ok %r<out>.contains('文件不存在'), 'shell .load 不存在提示';
+    ok %r<out>.contains('未知命令'), 'shell 未知命令提示';
+}
+
+# ---------- 5) dump/query 目录批量 + query --limit/--with-span ----------
+my $qdir = $tmp.add('query');
+$qdir.mkdir;
+($qdir.add('lib')).mkdir;
+my $q1 = $qdir.add('one.raku');
+$q1.spurt("say 1;\nsay 2;\n", :enc('utf8'));
+my $q2 = $qdir.add('lib/two.raku');
+$q2.spurt("say 3;\n", :enc('utf8'));
+{
+    my %r = run-cli('ast', 'dump', $qdir.Str, '--format=json');
+    is %r<exitcode>, 0, 'CLI ast dump 目录 --format=json exit 0';
+    my $j = from-json(%r<out>);
+    is $j<kind>, 'dump-batch', '目录 dump kind=dump-batch';
+    ok $j<ok>, '目录 dump ok=true';
+    is $j<files>.elems, 2, '目录 dump files=2';
+    is-deeply @($j<files>).map(*<file>).List.sort.List, ('lib/two.raku', 'one.raku').List,
+        '目录 dump 相对路径';
+    is @($j<files>).grep({ .<ok> && (.<doc><schema> // '') eq 'rakuast-json-1' }).elems, 2,
+        '目录 dump 每文件 doc schema 正确';
+}
+{
+    my %r = run-cli('ast', 'dump', $qdir.Str, '--format=jsonl');
+    is %r<exitcode>, 0, 'CLI ast dump 目录 --format=jsonl exit 0';
+    my @headers = %r<out>.lines.map({ try { from-json($_) } }).grep({ .defined && (.<record> // '') eq 'header' }).List;
+    is @headers.elems, 2, '目录 jsonl 含 2 个 header';
+}
+{
+    my %r = run-cli('ast', 'dump', $qdir.Str, '--format=tree');
+    is %r<exitcode>, 0, 'CLI ast dump 目录 --format=tree exit 0';
+    ok %r<out>.contains('==> one.raku'), '目录 tree 含文件头 one.raku';
+    ok %r<out>.contains('==> lib/two.raku'), '目录 tree 含文件头 lib/two.raku';
+}
+{
+    my %r = run-cli('ast', 'query', 'Call[name=say]', $qdir.Str, '--json', '--with-span');
+    is %r<exitcode>, 0, 'CLI query 目录 --json --with-span exit 0';
+    my $j = from-json(%r<out>);
+    ok $j<ok>, 'query 目录 ok=true';
+    is $j<files>, 2, 'query 目录 files=2';
+    is $j<total>, 3, 'query 目录 total=3';
+    is $j<count>, 3, 'query 目录 count=3';
+    ok @($j<matches>)[0]<file>.defined, 'query 目录 match 带 file';
+    ok @($j<matches>)[0]<span><text>.chars > 0, 'query --with-span 带 span.text';
+}
+{
+    my %r = run-cli('ast', 'query', 'Call[name=say]', $qdir.Str, '--json', '--limit=1');
+    is %r<exitcode>, 0, 'CLI query 目录 --limit=1 exit 0';
+    my $j = from-json(%r<out>);
+    is $j<total>, 3, 'query --limit total=3（未截断前）';
+    is $j<count>, 1, 'query --limit count=1';
+    is @($j<matches>).elems, 1, 'query --limit matches=1';
+    is $j<limit>, 1, 'query --limit 回显 limit=1';
+}
+{
+    my %r = run-cli('ast', 'query', 'Call[name=say]', $qdir.Str, '--limit=1');
+    is %r<exitcode>, 0, 'CLI query 目录文本 --limit=1 exit 0';
+    ok %r<out>.contains('lib/two.raku:'), 'query 目录文本带 file 前缀';
+    ok %r<out>.contains('count: 1'), 'query 目录文本 count: 1';
+}
+
+# ---------- 6) roundtrip --forgiving ----------
+{
+    my $rdir = $tmp.add('rt');
+    $rdir.mkdir;
+    $rdir.add('good.raku').spurt("my \$x = 1;\nsay \$x;\n", :enc('utf8'));
+    $rdir.add('bad.raku').spurt('sub foo( {' ~ "\n", :enc('utf8'));
+    my $forgive = $tmp.add('known-fail.txt');
+    $forgive.spurt("# known fail\nbad.raku\n", :enc('utf8'));
+
+    my %strict = run-cli('ast', 'roundtrip', $rdir.Str, '--json');
+    is %strict<exitcode>, 1, 'roundtrip 无 forgiving 有失败 exit 1';
+    my $js = from-json(%strict<out>);
+    is $js<failed_count>, 1, 'roundtrip 无 forgiving failed_count=1';
+
+    my %r = run-cli('ast', 'roundtrip', $rdir.Str, "--forgiving={$forgive.Str}", '--json');
+    is %r<exitcode>, 0, 'roundtrip --forgiving 已知失败 exit 0';
+    my $j = from-json(%r<out>);
+    ok $j<ok>, 'roundtrip --forgiving ok=true';
+    is $j<failed_count>, 0, 'roundtrip --forgiving failed_count=0';
+    is $j<known_fail_count>, 1, 'roundtrip --forgiving known_fail_count=1';
+    ok $j<forgiving>.defined, 'roundtrip --forgiving 回显 forgiving 文件';
+    my $bad = @($j<results>).first({ .<source>.ends-with('bad.raku') });
+    ok $bad<known_fail>, 'known-fail 结果标记 known_fail=true';
+}
+
+done-testing;

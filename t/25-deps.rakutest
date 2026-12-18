@@ -1,0 +1,75 @@
+use Test;
+use lib 'lib';
+use JSON::Fast;
+use Reku::Reach;
+
+# v1.11.0 —— `reku deps`：项目级模块依赖图（modules.deps + reverse_dependencies）。
+
+my $dir = $*TMPDIR.add("reku-deps-{$*PID}");
+$dir.mkdir;
+LEAVE {
+    if $dir.d {
+        sub rm(IO::Path $d) {
+            for $d.dir -> $e { if $e.d { rm($e) } else { try $e.unlink } }
+            try $d.rmdir;
+        }
+        rm($dir);
+    }
+}
+($dir.add('lib')).mkdir;
+$dir.add('lib/Foo.rakumod').spurt(q:to/RAKU/, :enc('utf8'));
+unit module Foo;
+our sub foo-val() is export { 1 }
+RAKU
+$dir.add('lib/Bar.rakumod').spurt(q:to/RAKU/, :enc('utf8'));
+unit module Bar;
+use Foo;
+our sub bar-val() is export { Foo::foo-val() + 1 }
+RAKU
+$dir.add('lib/Baz.rakumod').spurt(q:to/RAKU/, :enc('utf8'));
+unit module Baz;
+use Bar;
+require Foo;
+our sub baz-val() is export { Bar::bar-val() }
+RAKU
+
+my %g = deps-graph($dir.absolute.IO);
+is %g<schema>, 'reku-deps-1', 'schema=reku-deps-1';
+is %g<confidence>, 'certain', 'confidence=certain';
+is-deeply %g<modules>.keys.sort.List, ('Bar', 'Baz', 'Foo').List, '发现 Foo/Bar/Baz';
+is-deeply @(%g<modules><Bar><deps>).List, ('Foo',).List, 'Bar deps=[Foo]';
+is-deeply @(%g<modules><Baz><deps>).List.sort.List, ('Bar', 'Foo').List, 'Baz deps=[Bar,Foo]';
+is-deeply @(%g<modules><Foo><deps>).List, ().List, 'Foo 无依赖';
+ok (%g<reverse_dependencies><Foo> // ()).List.first({ $_ eq 'Bar' }).defined, 'reverse[Foo] 含 Bar';
+ok (%g<reverse_dependencies><Bar> // ()).List.first({ $_ eq 'Baz' }).defined, 'reverse[Bar] 含 Baz';
+is-deeply @(%g<reverse_dependencies><Foo> // ()).List, ('Bar', 'Baz').List, 'reverse[Foo]=[Bar,Baz]';
+is %g<unresolved>.elems, 0, 'unresolved=0';
+
+# CLI
+my $raku := $*EXECUTABLE.absolute.Str;
+my $cli := $*PROGRAM.IO.parent.parent.add('bin/reku.raku').absolute.Str;
+sub run-cli(*@args --> Hash) {
+    my $p = run $raku, $cli, |@args, :out, :err;
+    %( exitcode => $p.exitcode, out => $p.out.slurp(:close), err => $p.err.slurp(:close) );
+}
+{
+    my %r = run-cli('deps', $dir.Str, '--json');
+    is %r<exitcode>, 0, 'CLI deps --json exit 0';
+    my $j = from-json(%r<out>);
+    is $j<schema>, 'reku-deps-1', 'CLI schema';
+    is-deeply @($j<modules><Bar><deps>).List, ('Foo',).List, 'CLI Bar deps=[Foo]';
+    ok (@($j<reverse_dependencies><Foo> // ())).first({ $_ eq 'Bar' }).defined, 'CLI reverse[Foo] 含 Bar';
+}
+{
+    my %r = run-cli('deps', $dir.Str);
+    is %r<exitcode>, 0, 'CLI deps 文本 exit 0';
+    ok %r<out>.contains('Bar -> Foo'), 'CLI deps 文本含依赖边';
+}
+{
+    my %r = run-cli('deps', $dir.add('nope').Str, '--json');
+    is %r<exitcode>, 2, 'CLI deps 不存在目录 exit 2';
+    my $j = from-json(%r<out>);
+    nok $j<ok>, 'CLI deps 不存在目录 ok=false';
+}
+
+done-testing;

@@ -446,6 +446,42 @@ my sub rule-bind-then-write(Src:D $src --> List) {
 }
 
 # ---------------------------------------------------------------------------
+# 规则五：perl-to-raku —— `.perl` 方法调用已弃用（Rakudo 2026.02 起强制弃用；
+# 6.e 生态迁移为 `.raku`）。只改方法调用名 token；字符串/注释不命中。
+# 若文件自身声明了 `method perl`（自定义覆盖），整文件跳过（宁漏勿误）。
+# ---------------------------------------------------------------------------
+my sub rule-perl-to-raku(Src:D $src --> List) {
+    my @methods = $src.nodes.grep({ $_.^name eq 'RakuAST::Call::Method' }).List;
+    return () unless @methods;
+    for $src.nodes.grep({ $_.^name eq 'RakuAST::Method' }) -> $m {
+        my $mn = try { $m.name.canonicalize } // next;
+        return () if $mn eq 'perl';   # 自定义 method perl：保守跳过
+    }
+    my @f;
+    for @methods -> $n {
+        my $mname = try { $n.name.canonicalize } // next;
+        next unless $mname eq 'perl';
+        @f.push: mk-finding('perl-to-raku', $src, $n,
+            '.perl 方法已弃用，改为 .raku');
+    }
+    @f.List
+}
+
+# ---------------------------------------------------------------------------
+# 规则六：perl-var-to-raku —— `$*PERL` 在 6.e 起弃用，推荐 `$*RAKU`。
+# 只匹配动态变量节点的原文正好是 `$*PERL`（字符串/注释不命中）。
+# ---------------------------------------------------------------------------
+my sub rule-perl-var-to-raku(Src:D $src --> List) {
+    my @f;
+    for $src.nodes.grep({ $_.^name eq 'RakuAST::Var::Dynamic' }) -> $n {
+        next unless $src.text-of($n) eq '$*PERL';
+        @f.push: mk-finding('perl-var-to-raku', $src, $n,
+            '$*PERL 已弃用，改用 $*RAKU');
+    }
+    @f.List
+}
+
+# ---------------------------------------------------------------------------
 # 文件发现：委托 Reku::SourceFiles（lint / fmt 共用唯一口径，行为与
 # 原内联版完全一致；ghost-provides.t 的静态守卫盯着扩展名同源）。
 # ---------------------------------------------------------------------------
@@ -501,10 +537,12 @@ my sub local-provides(IO::Path:D $dir --> Hash) {
 }
 
 # ---------------------------------------------------------------------------
-# 单文件入口（子进程里跑）：注册目标项目 lib/ → 编译这一个文件 → 跑三规则。
-# 返回 findings 数组（不打印 —— stdout 留给 JSON）。
+# 文本级入口（供 lint-one 与 Reku::Fix 验证闭环复用）：注册目标项目 lib/ →
+# 编译这段文本 → 跑六规则 + 抑制。返回 findings 数组（不打印）。
+# 注意：CompUnit 仓库注册是进程级状态；同一进程内串行调用可用，并发/互 use
+# 多文件批量仍应走 lint() 的子进程模式。
 # ---------------------------------------------------------------------------
-method lint-one(IO::Path $file, IO::Path :$root! --> List) {
+method lint-text(Str:D $text, Str:D $file, IO::Path :$root! --> List) {
     my $lib = $root.add('lib');
     if $lib.d {
         CompUnit::RepositoryRegistry.use-repository(
@@ -512,6 +550,37 @@ method lint-one(IO::Path $file, IO::Path :$root! --> List) {
     }
     my %provides = local-provides($root);
 
+    my $ast = try { compile-quietly($text) };
+    my $err = $!;
+    unless $ast.defined {
+        my $msg := $err.defined ?? $err.message.lines[0] !! '未知解析错误';
+        my @f;
+        @f.push: %( rule => 'parse-error', file => $file,
+                   line => 1, col => 1, msg => "无法解析：{$msg}" );
+        return @f.List;
+    }
+    my $src = Src.new(:$text, :$ast, :file($file));
+    my %cache;
+    my @f;
+    @f.push: |rule-unused-use($src, %provides, %cache, $root);
+    @f.push: |rule-missing-type($src);
+    @f.push: |rule-prefer-bind($src);
+    @f.push: |rule-bind-then-write($src);
+    @f.push: |rule-perl-to-raku($src);
+    @f.push: |rule-perl-var-to-raku($src);
+    # `# reku: ignore` 抑制（行尾 / 独占一行抑制下一行；[rule, …] 可按规则名）
+    my %ig := Reku::Suppress::ignore-map($text);
+    @f = @f.grep(-> $x {
+        !Reku::Suppress::ignored(%ig, $x<line>, $x<rule>)
+    }).List if %ig;
+    @f.List
+}
+
+# ---------------------------------------------------------------------------
+# 单文件入口（子进程里跑）：读文件 → 委托 lint-text。
+# 返回 findings 数组（不打印 —— stdout 留给 JSON）。
+# ---------------------------------------------------------------------------
+method lint-one(IO::Path $file, IO::Path :$root! --> List) {
     my $text = try { $file.slurp };
     unless $text.defined {
         # 【Raku 坑】`[ %(a => 1, …) ]` 里的 %() 处于列表上下文，会摊开成 Pair
@@ -523,28 +592,7 @@ method lint-one(IO::Path $file, IO::Path :$root! --> List) {
                    msg => "读取失败：{($! // 'unknown').message.lines[0]}" );
         return @f.List;
     }
-    my $ast = try { compile-quietly($text) };
-    my $err = $!;
-    unless $ast.defined {
-        my $msg := $err.defined ?? $err.message.lines[0] !! '未知解析错误';
-        my @f;
-        @f.push: %( rule => 'parse-error', file => rel-path($file, $root),
-                   line => 1, col => 1, msg => "无法解析：{$msg}" );
-        return @f.List;
-    }
-    my $src = Src.new(:$text, :$ast, :file(rel-path($file, $root)));
-    my %cache;
-    my @f;
-    @f.push: |rule-unused-use($src, %provides, %cache, $root);
-    @f.push: |rule-missing-type($src);
-    @f.push: |rule-prefer-bind($src);
-    @f.push: |rule-bind-then-write($src);
-    # `# reku: ignore` 抑制（行尾 / 独占一行抑制下一行；[rule, …] 可按规则名）
-    my %ig := Reku::Suppress::ignore-map($text);
-    @f = @f.grep(-> $x {
-        !Reku::Suppress::ignored(%ig, $x<line>, $x<rule>)
-    }).List if %ig;
-    @f.List
+    self.lint-text($text, rel-path($file, $root), :root($root));
 }
 
 # ---------------------------------------------------------------------------

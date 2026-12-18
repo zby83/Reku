@@ -202,6 +202,90 @@ our sub reach(
 }
 
 #| lib/ 下全部 provides 文件的内容摘要（口径见文件头；消费方复算用）。
+#| 整个项目 lib/ 的模块依赖图（不要求入口；供 Precache P3 等消费）。
+our sub deps-graph(
+    IO::Path:D $root,
+    Int:D :$jobs = 8,
+    --> Hash
+) is export {
+    my Int $n-jobs := $jobs > 0 ?? $jobs !! 8;
+    my $dist = Reku::Distribution.new;
+    my @provides = $dist.scan-provides($root).List;
+    my %path-of = $dist.provides-with-paths($root, @provides);
+    my %mod-of = %path-of.invert;
+    my @rels = %path-of.values.sort.List;
+
+    my $proj-lib = $root.add('lib');
+    my @pre = (|($SOURCE-DIR.add('Reku/Parse.rakumod').e
+                 ?? ('-I' ~ $SOURCE-DIR.Str) !! ()),
+               |($proj-lib.d ?? ('-I' ~ $proj-lib.absolute.Str) !! ()));
+    my $exec := $*EXECUTABLE.Str;
+
+    my %parsed;
+    my @queue = @rels;
+    while @queue {
+        my @batch = @queue.splice(0, $n-jobs);
+        my @wave = @batch.map(-> $rel {
+            my $proc = Proc::Async.new($exec, |@pre, '-e', CHILD-DRIVER,
+                                       $root.add($rel).absolute.Str, $rel);
+            my @out; my @err;
+            $proc.stdout.tap(-> $c { @out.push: $c });
+            $proc.stderr.tap(-> $c { @err.push: $c });
+            %( promise => $proc.start, out => @out, err => @err, :$rel, :$proc );
+        });
+        for @wave -> $j {
+            my $proc = try { await $j<promise> };
+            my $rel = $j<rel>;
+            my $out := $j<out>.join;
+            my $err = $j<err>.join;
+            my $got := $out.chars ?? (try { from-json($out) }) !! Nil;
+            if $got ~~ Hash && $got<ok> {
+                %parsed{$rel} = $got;
+            }
+            else {
+                my $detail := $err.lines.first(*.chars)
+                    // ($out.chars ?? "子进程输出非 JSON：{$out.substr(0, 120)}" !! '无输出');
+                %parsed{$rel} = %( ok => 0, file => $rel, error => $detail );
+            }
+        }
+    }
+
+    my %modules;
+    my %reverse;
+    my @unresolved;
+    my Int $failed = 0;
+    for @rels -> $rel {
+        my Str $mod = (%mod-of{$rel} // $rel).Str;
+        my %r = %parsed{$rel} // %( ok => 0, error => 'missing' );
+        if %r<ok> {
+            my @deps = @(%r<deps> // ()).List;
+            %modules{$mod} = %( file => $rel, deps => @deps );
+            for @deps -> $d {
+                %reverse{$d} //= [];
+                %reverse{$d}.push($mod);
+            }
+        }
+        else {
+            $failed++;
+            %modules{$mod} = %( file => $rel, deps => [], error => (%r<error> // 'parse-error').Str );
+            @unresolved.push: %( file => $rel, line => 0,
+                                 form => "parse-error: {%r<error> // '?'}" );
+        }
+    }
+    for %reverse.keys -> $k { %reverse{$k} = %reverse{$k}.unique.sort.List }
+
+    %(
+        schema                 => 'reku-deps-1',
+        root                   => $root.Str,
+        modules                => %modules,
+        reverse_dependencies   => %reverse,
+        confidence             => $failed == 0 ?? 'certain' !! 'static-incomplete',
+        unresolved             => @unresolved.List,
+        raku_version           => $*RAKU.compiler.version.Str,
+        generated_at           => DateTime.now.Str,
+    );
+}
+
 sub content-digest(IO::Path:D $root, %path-of --> Str:D) {
     my @lines;
     for %path-of.values.sort -> $rel {

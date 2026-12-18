@@ -33,7 +33,21 @@
     "Reku::Fmt::Rule": "lib/Reku/Fmt/Rule.rakumod",
     "Reku::Distribution": "lib/Reku/Distribution.rakumod",
     "Reku::Suppress": "lib/Reku/Suppress.rakumod",
-    "Reku::Reach": "lib/Reku/Reach.rakumod"
+    "Reku::Reach": "lib/Reku/Reach.rakumod",
+    "Reku::Edit": "lib/Reku/Edit.rakumod",
+    "Reku::AST::Schema": "lib/Reku/AST/Schema.rakumod",
+    "Reku::AST::Serialize": "lib/Reku/AST/Serialize.rakumod",
+    "Reku::AST::Query": "lib/Reku/AST/Query.rakumod",
+    "Reku::AST::Diff": "lib/Reku/AST/Diff.rakumod",
+    "Reku::AST::Render": "lib/Reku/AST/Render.rakumod",
+    "Reku::AST::Errors": "lib/Reku/AST/Errors.rakumod",
+    "Reku::AST::Reduce": "lib/Reku/AST/Reduce.rakumod",
+    "Reku::AST::Stats": "lib/Reku/AST/Stats.rakumod",
+    "Reku::AST::Shell": "lib/Reku/AST/Shell.rakumod",
+    "Reku::Fix": "lib/Reku/Fix.rakumod",
+    "Reku::Migrate": "lib/Reku/Migrate.rakumod",
+    "Reku::Workspace": "lib/Reku/Workspace.rakumod",
+    "Reku::Rename": "lib/Reku/Rename.rakumod"
   },
   "raku": "6.d",
   "source-url": "https://gitee.com/skyter10086/reku.git",
@@ -51,5 +65,5 @@
   "test-depends": [
     "Test"
   ],
-  "version": "1.6.0"
+  "version": "1.16.0"
 }

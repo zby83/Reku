@@ -1,0 +1,114 @@
+use Test;
+use lib 'lib';
+use JSON::Fast;
+use Reku::Edit;
+use Reku::Fix;
+use Reku::Migrate;
+
+# v1.9.0 —— Fix 应用/验证 + Migrate 配方框架（6.e: .perl → .raku）与 CLI。
+
+# fix-source
+{
+    my $src = "my \$x = 1;\nsay \$x;\n";
+    my $src-at = $src.index('1');
+    my $res = fix-source($src, (text-edit($src-at, $src-at + 1, '2'),), :name('f.raku'));
+    ok $res<ok>, 'fix-source 语法验证通过';
+    ok $res<syntax_ok>, 'syntax_ok=true';
+    is $res<after>, "my \$x = 2;\nsay \$x;\n", 'fix-source after 正确';
+    is $res<applied>, 1, 'applied=1';
+
+    my $bad = fix-source($src, (text-edit($src-at, $src-at + 1, '('),), :name('f.raku'));
+    nok $bad<ok>, 'fix-source 产生语法错误时 ok=false';
+    nok $bad<syntax_ok>, 'syntax_ok=false';
+    ok $bad<error>.chars > 0, 'error 有说明';
+}
+
+# migrate findings
+my $src = q:to/RAKU/;
+my $s = 42.perl;
+say $s.perl;
+say ".perl not a method";
+RAKU
+my $f = migrate-findings($src, :name('m.raku'));
+ok $f<ok>, 'migrate-findings ok';
+is $f<target>, '6.e', 'target=6.e';
+is $f<count>, 2, '发现 2 个 .perl 方法调用（字符串内不误报）';
+is $f<findings>[0]<recipe>, 'perl-to-raku', 'recipe=perl-to-raku';
+is $f<findings>[0]<safety>, 'safe', 'safety=safe';
+
+my $m = migrate-source($src, :name('m.raku'), :target('6.e'));
+ok $m<ok>, 'migrate-source ok';
+ok $m<changed>, 'changed=true';
+ok $m<syntax_ok>, 'syntax_ok=true';
+is $m<applied>, 2, 'applied=2';
+ok $m<after>.contains('42.raku'), '42.perl → 42.raku';
+ok $m<after>.contains('$s.raku'), '$s.perl → $s.raku';
+ok $m<after>.contains('".perl not a method"'), '字符串内容保持不变';
+ok $m<diff>.starts-with('--- a/m.raku'), 'diff 含 --- 头';
+like $m<diff>, /\+\s*my/, 'diff 含 + 行';
+
+# 幂等：对迁移结果再次 migrate → 0 findings
+my $m2 = migrate-source($m<after>, :name('m.raku'));
+is $m2<count>, 0, '迁移后无剩余 findings';
+nok $m2<changed>, '二次迁移 changed=false';
+
+# 语法错误文件
+my $bad = migrate-source('sub foo( {' ~ "\n", :name('bad.raku'));
+nok $bad<ok>, '语法错误 ok=false';
+is $bad<stage>, 'parse', 'stage=parse';
+ok $bad<error>.defined, '有 error';
+
+dies-ok { migrate-findings("say 1;\n", :target('9.z')) }, '未知 target 抛错';
+
+# CLI
+my $dir = $*TMPDIR.add("reku-mig-{$*PID}");
+$dir.mkdir;
+LEAVE {
+    if $dir.d {
+        sub rm(IO::Path $d) {
+            for $d.dir -> $e { if $e.d { rm($e) } else { try $e.unlink } }
+            try $d.rmdir;
+        }
+        rm($dir);
+    }
+}
+my $file = $dir.add('m.raku');
+$file.spurt($src, :enc('utf8'));
+my $raku := $*EXECUTABLE.absolute.Str;
+my $cli := $*PROGRAM.IO.parent.parent.add('bin/reku.raku').absolute.Str;
+sub run-cli(*@args --> Hash) {
+    my $p = run $raku, $cli, |@args, :out, :err;
+    %( exitcode => $p.exitcode, out => $p.out.slurp(:close), err => $p.err.slurp(:close) );
+}
+
+{
+    my %r = run-cli('migrate', $file.Str, '--check', '--json');
+    is %r<exitcode>, 1, 'CLI migrate --check 有 findings exit 1';
+    my $j = from-json(%r<out>);
+    is $j<kind>, 'migrate', 'CLI migrate kind';
+    is $j<count>, 2, 'CLI migrate count=2';
+    ok $file.slurp.contains('42.perl'), '--check 不修改文件';
+}
+{
+    my %r = run-cli('migrate', $file.Str, '--write', '--json');
+    is %r<exitcode>, 0, 'CLI migrate --write exit 0';
+    my $j = from-json(%r<out>);
+    ok $j<changed>, 'CLI migrate changed=true';
+    ok $file.slurp.contains('42.raku'), '--write 已落盘 .raku';
+    nok $file.slurp.contains('42.perl'), '--write 不再有 .perl';
+}
+{
+    my %r = run-cli('migrate', $file.Str, '--check', '--json');
+    is %r<exitcode>, 0, 'CLI migrate 迁移后 --check exit 0';
+    is from-json(%r<out>)<count>, 0, 'CLI migrate 迁移后 count=0';
+}
+{
+    my %r = run-cli('migrate', $dir.add('nope.raku').Str, '--json');
+    is %r<exitcode>, 2, 'CLI migrate 缺文件 exit 2';
+}
+{
+    my %r = run-cli('migrate', $file.Str, '--target=9.z', '--json');
+    is %r<exitcode>, 2, 'CLI migrate 未知 target exit 2';
+}
+
+done-testing;

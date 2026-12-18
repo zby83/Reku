@@ -1,0 +1,137 @@
+use Test;
+use lib 'lib';
+use JSON::Fast;
+use Reku::Parse;
+use Reku::AST::Serialize;
+use Reku::AST::Query;
+
+# v1.8.0 —— AST Query / at / show：selector 语法、字段过滤、父子/后代、位置定位、CLI 契约。
+
+my $src = q:to/RAKU/;
+my $x = 1 + 2;
+sub foo($a) { say $a; }
+say $x;
+RAKU
+my $parsed = Reku::Parse::parse($src, :name('q.raku'));
+my $doc = serialize($parsed);
+
+is query($doc, 'CompUnit').elems, 1, 'CompUnit 匹配 1';
+is query($doc, 'Call[name=say]').elems, 2, 'Call[name=say] 匹配 2 个（短名含子类）';
+is query($doc, 'Call[name=say] > ArgList').elems, 2, '直接子 ArgList=2';
+is query($doc, 'Call[name=say] .. Var::Lexical').elems, 2, '后代 Var::Lexical=2';
+is query($doc, 'Call[name=say] > Var::Lexical').elems, 0, '直接子 Var::Lexical=0';
+is query($doc, 'VarDeclaration::Simple[name=$x]').elems, 1, '字段过滤 name=$x';
+is query($doc, 'IntLiteral[value=2]').elems, 1, '字段过滤 value=2（数值转字符串比较）';
+is query($doc, 'VarDeclaration::Simple[name=nope]').elems, 0, '字段过滤未命中';
+ok query($doc, '*[name=say]').elems >= 2, '通配 * + 属性过滤（Call 与 Name 均命中）';
+is query($doc, 'RakuAST::IntLiteral').elems, 2, '全名匹配';
+
+dies-ok { parse-selector('Call[a]') }, '非法属性缺 = 抛错';
+dies-ok { parse-selector('Call[a=1,b]') }, '多属性中非法项抛错';
+
+# find-at（0 基行列）
+my $hit = find-at($doc, 0, 8);
+ok $hit.defined, 'find-at(0,8) 命中';
+is $hit<node><type>, 'RakuAST::IntLiteral', '最内层为 IntLiteral';
+is $hit<node><fields><value>, 1, '命中 value=1（列 8 是 1）';
+is $hit<node><path>, '0.4.5.6.7.8.10.11', '节点点分路径';
+ok $hit<ancestors>.elems >= 3, '祖先链非空';
+ok $hit<ancestors>.first({ .<type> eq 'RakuAST::CompUnit' }).defined, '祖先链含 CompUnit';
+is $hit<ancestors>[*-1]<type>, 'RakuAST::CompUnit', '祖先链末项为根';
+
+my $miss = find-at($doc, 99, 0);
+nok $miss.defined, '越界位置未命中';
+
+# find-node
+my $by-id = find-node($doc, '0');
+ok $by-id.defined, 'find-node id 0';
+is $by-id<node><type>, 'RakuAST::CompUnit', 'id 0 为 CompUnit';
+my $by-path = find-node($doc, $hit<node><path>);
+ok $by-path.defined, 'find-node 按路径';
+is $by-path<node><type>, 'RakuAST::IntLiteral', '路径定位到 IntLiteral';
+nok find-node($doc, '99999').defined, '不存在 id 返回 Nil';
+nok find-node($doc, '0.999').defined, '不存在路径返回 Nil';
+
+# CLI query/at/show
+my $dir = $*TMPDIR.add("reku-ast-q-{$*PID}");
+$dir.mkdir;
+LEAVE {
+    if $dir.d {
+        sub rm(IO::Path $d) {
+            for $d.dir -> $e { if $e.d { rm($e) } else { try $e.unlink } }
+            try $d.rmdir;
+        }
+        rm($dir);
+    }
+}
+my $file = $dir.add('q.raku');
+$file.spurt($src, :enc('utf8'));
+
+my $raku := $*EXECUTABLE.absolute.Str;
+my $cli := $*PROGRAM.IO.parent.parent.add('bin/reku.raku').absolute.Str;
+sub run-cli(*@args --> Hash) {
+    my $p = run $raku, $cli, |@args, :out, :err;
+    %( exitcode => $p.exitcode, out => $p.out.slurp(:close), err => $p.err.slurp(:close) );
+}
+
+{
+    my %r = run-cli('ast', 'query', 'Call[name=say]', $file.Str, '--json');
+    is %r<exitcode>, 0, 'CLI query --json exit 0';
+    my $j = from-json(%r<out>);
+    ok $j<ok>, 'CLI query ok';
+    is $j<kind>, 'query', 'CLI query kind';
+    is $j<count>, 2, 'CLI query count=2';
+    is $j<matches>.elems, 2, 'CLI query matches=2';
+    ok $j<matches>[0]<path>.defined && $j<matches>[0]<type>.defined, 'match 含 path/type';
+}
+
+{
+    my %r = run-cli('ast', 'query', 'Call[name=say]', $file.Str);
+    is %r<exitcode>, 0, 'CLI query 文本 exit 0';
+    ok %r<out>.contains('count: 2'), 'CLI query 文本 count: 2';
+}
+
+{
+    my %r = run-cli('ast', 'query', 'Call[a]', $file.Str, '--json');
+    is %r<exitcode>, 2, '坏 selector exit 2';
+    my $j = from-json(%r<out>);
+    nok $j<ok>, '坏 selector ok=false';
+}
+
+{
+    my %r = run-cli('ast', 'at', $file.Str ~ ':1:9', '--json');
+    is %r<exitcode>, 0, 'CLI at --json exit 0';
+    my $j = from-json(%r<out>);
+    ok $j<ok>, 'CLI at ok';
+    is $j<kind>, 'at', 'CLI at kind';
+    is $j<node><type>, 'RakuAST::IntLiteral', 'CLI at 定位 IntLiteral（行列 1 基：1:9 -> 0:8）';
+    is $j<node><fields><value>, 1, 'CLI at value=1';
+    ok $j<ancestors>.elems >= 3, 'CLI at ancestors';
+}
+
+{
+    my %r = run-cli('ast', 'at', $file.Str ~ ':99:1', '--json');
+    is %r<exitcode>, 1, 'CLI at 未命中 exit 1';
+    my $j = from-json(%r<out>);
+    nok $j<ok>, 'CLI at 未命中 ok=false';
+}
+
+{
+    my %r = run-cli('ast', 'show', $file.Str, '0', '--json');
+    is %r<exitcode>, 0, 'CLI show --json exit 0';
+    my $j = from-json(%r<out>);
+    ok $j<ok>, 'CLI show ok';
+    is $j<node><type>, 'RakuAST::CompUnit', 'CLI show id 0 = CompUnit';
+}
+
+{
+    my %r = run-cli('ast', 'show', $file.Str, '99999', '--json');
+    is %r<exitcode>, 1, 'CLI show 找不到 exit 1';
+}
+
+{
+    my %r = run-cli('ast', 'query', 'Call', $dir.add('nope.raku').Str, '--json');
+    is %r<exitcode>, 2, 'CLI query 缺文件 exit 2';
+}
+
+done-testing;

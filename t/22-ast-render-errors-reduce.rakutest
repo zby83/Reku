@@ -1,0 +1,157 @@
+use Test;
+use lib 'lib';
+use JSON::Fast;
+use Reku::Parse;
+use Reku::AST::Serialize;
+use Reku::AST::Render;
+use Reku::AST::Errors;
+use Reku::AST::Reduce;
+
+# v1.8.1 —— Render（dot/mermaid/html）、explain-error、reduce 与 CLI。
+
+my $src = q:to/RAKU/;
+my $x = 1 + 2;
+say $x;
+RAKU
+my $parsed = Reku::Parse::parse($src, :name('r.raku'));
+my $doc = serialize($parsed);
+
+my $tree = render-tree($doc);
+like $tree, /RakuAST\:\:CompUnit/, 'render-tree 含 CompUnit';
+my $dot = render-dot($doc);
+like $dot, /^ 'digraph ast'/, 'dot 头';
+like $dot, /'n0' \s* '->' \s* 'n1'/, 'dot 含边 n0 -> n1';
+like $dot, /'RakuAST::CompUnit'/, 'dot 含节点类型';
+my $mm = render-mermaid($doc);
+like $mm, /^ 'graph TD'/, 'mermaid 头';
+like $mm, /'n0' \s* '-->' \s* 'n1'/, 'mermaid 含边';
+my $html = render-html($doc, :title('r.raku'), :source($src));
+like $html, /^ '<!DOCTYPE html>'/, 'html doctype';
+like $html, /'ast-data'/, 'html 含 ast-data';
+like $html, /'RakuAST::CompUnit'/, 'html 含节点类型';
+nok $html.contains('http://') || $html.contains('https://'), 'html 无外部 URL';
+
+# explain-error
+my $okres = explain-error('ok.raku', "my \$x = 1;\nsay \$x;\n");
+ok $okres<parseable>, '合法代码 parseable=true';
+ok $okres<ok>, '合法代码 ok=true';
+
+my $bad-src = q:to/BAD/;
+my $x = 1;
+sub foo( {
+say 3;
+BAD
+my $bres = explain-error('bad.raku', $bad-src);
+nok $bres<parseable>, '错误代码 parseable=false';
+nok $bres<ok>, '错误代码 ok=false';
+ok $bres<message>.contains('Missing block'), '含解析错误消息';
+is $bres<line>, 2, '疑似错误行行号=2';
+ok $bres<context>.elems >= 2, '含上下文';
+ok $bres<context>.first({ .<current> && .<line> == 2 }).defined, '第 2 行被标记 current';
+ok $bres<last_parseable_line> >= 1, 'last_parseable_line >= 1';
+
+# reduce
+my $multi = q:to/MULTI/;
+my $a = 1;
+my $b = 2;
+my $c = 3;
+sub foo( {
+say 4;
+my $d = 5;
+MULTI
+my $rr = reduce-source($multi, :name('multi.raku'), :kind<parse-error>, :max-seconds(10));
+ok $rr<ok>, 'reduce ok';
+is $rr<predicate>, 'parse-error', 'reduce predicate';
+ok $rr<reduced_lines> < $rr<original_lines>, '行数减少';
+ok $rr<reduced_source>.contains('sub foo('), '保留出错结构 sub foo(';
+ok predicate-holds($rr<reduced_source>, :name('reduced.raku'), :kind<parse-error>), '缩减结果仍满足 parse-error';
+ok !$rr<timed_out>, '未超时';
+ok $rr<attempts> <= 400, 'attempts 有界';
+
+my $good = reduce-source("my \$x = 1;\nsay \$x;\n", :kind<parse-error>);
+nok $good<ok>, '合法代码 reduce ok=false';
+ok $good<error>.defined, '合法代码 reduce 有 error 说明';
+
+dies-ok { predicate-holds('say 1;', :kind<no-such-kind>) }, '未知谓词抛错';
+
+# CLI
+my $dir = $*TMPDIR.add("reku-ast-rer-{$*PID}");
+$dir.mkdir;
+LEAVE {
+    if $dir.d {
+        sub rm(IO::Path $d) {
+            for $d.dir -> $e { if $e.d { rm($e) } else { try $e.unlink } }
+            try $d.rmdir;
+        }
+        rm($dir);
+    }
+}
+my $good-file = $dir.add('good.raku');
+$good-file.spurt($src, :enc('utf8'));
+my $bad-file = $dir.add('bad.raku');
+$bad-file.spurt($multi, :enc('utf8'));
+
+my $raku := $*EXECUTABLE.absolute.Str;
+my $cli := $*PROGRAM.IO.parent.parent.add('bin/reku.raku').absolute.Str;
+sub run-cli(*@args --> Hash) {
+    my $p = run $raku, $cli, |@args, :out, :err;
+    %( exitcode => $p.exitcode, out => $p.out.slurp(:close), err => $p.err.slurp(:close) );
+}
+
+{
+    my %r = run-cli('ast', 'dump', $good-file.Str, '--format=dot');
+    is %r<exitcode>, 0, 'CLI dump --format=dot exit 0';
+    ok %r<out>.contains('digraph ast'), 'CLI dump dot';
+}
+{
+    my %r = run-cli('ast', 'dump', $good-file.Str, '--format=mermaid');
+    is %r<exitcode>, 0, 'CLI dump --format=mermaid exit 0';
+    ok %r<out>.contains('graph TD'), 'CLI dump mermaid';
+}
+{
+    my %r = run-cli('ast', 'dump', $good-file.Str, '--format=html');
+    is %r<exitcode>, 0, 'CLI dump --format=html exit 0';
+    ok %r<out>.contains('<!DOCTYPE html>'), 'CLI dump html';
+}
+{
+    my %r = run-cli('ast', 'explain-error', $bad-file.Str, '--json');
+    is %r<exitcode>, 0, 'CLI explain-error --json exit 0';
+    my $j = from-json(%r<out>);
+    is $j<kind>, 'explain-error', 'CLI explain-error kind';
+    nok $j<parseable>, 'CLI explain-error parseable=false';
+    is $j<line>, 4, 'CLI explain-error 定位第 4 行';
+}
+{
+    my %r = run-cli('ast', 'explain-error', $good-file.Str);
+    is %r<exitcode>, 0, 'CLI explain-error 合法文件 exit 0';
+    ok %r<out>.contains('parseable'), 'CLI explain-error 文本提示';
+}
+{
+    my %r = run-cli('ast', 'explain-error', $dir.add('nope.raku').Str, '--json');
+    is %r<exitcode>, 2, 'CLI explain-error 缺文件 exit 2';
+}
+{
+    my %r = run-cli('ast', 'reduce', $bad-file.Str, '--kind=parse-error', '--json');
+    is %r<exitcode>, 0, 'CLI reduce --json exit 0';
+    my $j = from-json(%r<out>);
+    is $j<kind>, 'reduce', 'CLI reduce kind';
+    ok $j<ok>, 'CLI reduce ok=true';
+    ok $j<reduced_lines> < $j<original_lines>, 'CLI reduce 行数减少';
+}
+{
+    my $out-file = $dir.add('min.raku');
+    my %r = run-cli('ast', 'reduce', $bad-file.Str, '--kind=parse-error', "--out={$out-file.Str}");
+    is %r<exitcode>, 0, 'CLI reduce 文本 exit 0';
+    ok $out-file.e && $out-file.s > 0, 'CLI reduce --out 写文件';
+    ok $out-file.slurp.contains('sub foo('), '--out 文件保留出错结构';
+}
+{
+    my %r = run-cli('ast', 'reduce', $good-file.Str, '--kind=parse-error', '--json');
+    is %r<exitcode>, 1, 'CLI reduce 不满足谓词 exit 1';
+}
+{
+    my %r = run-cli('ast', 'reduce', $bad-file.Str, '--kind=bogus', '--json');
+    is %r<exitcode>, 2, 'CLI reduce 未知 kind exit 2';
+}
+
+done-testing;

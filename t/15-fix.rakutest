@@ -1,0 +1,647 @@
+use Test;
+use lib 'lib';
+use JSON::Fast;
+use Reku::Lint;
+use Reku::Fix;
+
+# v1.12.0 —— reku fix 闭环：规则注册表、诊断→TextEdit、安全分级/策略；
+# 应用后重新解析 + 重跑 lint 对比无新增 + 目标诊断消失 + 幂等复检；
+# CLI --dry-run（默认）/ --write / --diff / --json / --rules / --safe-only /
+# --unsafe / --staged 与退出码。
+
+my $tmp = $*TMPDIR.add("reku-fix-{$*PID}-" ~ now.floor);
+$tmp.mkdir;
+($tmp.add('lib')).mkdir;
+
+sub rm-tree(IO::Path $d) {
+    return unless $d.e;
+    for $d.dir -> $c { $c.d ?? rm-tree($c) !! (try $c.unlink) }
+    try $d.rmdir;
+}
+
+my $raku := $*EXECUTABLE.absolute.Str;
+my $cli := $*PROGRAM.IO.parent.parent.add('bin/reku.raku').absolute.Str;
+
+END {
+    try rm-tree($tmp);
+}
+
+sub fix-at(
+    Str:D $text,
+    Str:D $name,
+    @rules = (),
+    Bool :$safe-only = False,
+    Bool :$unsafe = False,
+    Bool :$verify = True,
+) {
+    my @f = Reku::Lint.new.lint-text($text, $name, :root($tmp));
+    Reku::Fix::fix-file($text, @f, :$name, :root($tmp.Str),
+        :rules(@rules), :$safe-only, :$unsafe, :$verify);
+}
+
+# 本地模块供 unused-use 规则使用
+$tmp.add('lib/UnusedA.rakumod').spurt(q:to/RAKU/, :enc('utf8'));
+unit module UnusedA;
+our sub a-helper() is export { 1 }
+RAKU
+$tmp.add('lib/UnusedB.rakumod').spurt(q:to/RAKU/, :enc('utf8'));
+unit module UnusedB;
+our sub b-helper() is export { 2 }
+RAKU
+$tmp.add('lib/UnusedC.rakumod').spurt(q:to/RAKU/, :enc('utf8'));
+unit module UnusedC;
+our sub c-helper() is export { 3 }
+RAKU
+
+# 非纯模块：加载期有 phaser / use / 非字面量初始化（unused-use 应保持 review）
+$tmp.add('lib/ImpurePhaser.rakumod').spurt(q:to/RAKU/, :enc('utf8'));
+unit module ImpurePhaser;
+our sub p-helper() is export { 1 }
+BEGIN { my $z = 1; }
+RAKU
+$tmp.add('lib/ImpureUse.rakumod').spurt(q:to/RAKU/, :enc('utf8'));
+unit module ImpureUse;
+use UnusedA;
+our sub u-helper() is export { 2 }
+RAKU
+$tmp.add('lib/ImpureVar.rakumod').spurt(q:to/RAKU/, :enc('utf8'));
+unit module ImpureVar;
+sub make() { 1 }
+our sub v-helper() is export { 3 }
+our $value = make();
+RAKU
+
+# ---------- 1) 规则注册表 ----------
+{
+    my @rules = fix-rules();
+    is-deeply @rules.map(*<id>).List,
+        ('bind-then-write', 'unused-use', 'prefer-bind', 'perl-to-raku', 'perl-var-to-raku').List,
+        'fix-rules 注册五条规则';
+    my %by-id = @rules.map({ $_<id> => $_ });
+    is %by-id<bind-then-write><safety>, 'safe', 'bind-then-write 为 safe';
+    is %by-id<unused-use><safety>, 'review', 'unused-use 元数据安全级别为 review（纯声明模块运行时升 safe）';
+    is %by-id<prefer-bind><safety>, 'review', 'prefer-bind 为 review';
+    is %by-id<perl-to-raku><safety>, 'safe', 'perl-to-raku 为 safe';
+    is %by-id<perl-var-to-raku><safety>, 'safe', 'perl-var-to-raku 为 safe';
+    ok !(%by-id<missing-type>:exists), 'missing-type 不进入自动修复表';
+    ok (@rules.grep({ (.<description> // '').chars > 0 }).elems == @rules.elems),
+        '每条规则有 description';
+}
+
+# ---------- 2) bind-then-write（safe）：3 正例 + 3 反例 + 幂等 ----------
+{
+    my @pos = (
+        ("btw1.raku", "my \$a := 1 + 2;\n\$a = 3;\nsay \$a;\n", '字面量/运算值绑定后赋值'),
+        ("btw2.raku", "my \$b := \"hi\";\n\$b = \"yo\";\nsay \$b;\n", '字符串绑定后赋值'),
+        ("btw3.raku", "my \$c := 5;\n\$c++;\nsay \$c;\n", '绑定后 ++ 改写'),
+    );
+    for @pos -> ($name, $src, $desc) {
+        my $r = fix-at($src, $name, ['bind-then-write'], :unsafe(True));
+        ok $r<ok>, "bind-then-write 正例 $desc：验证通过";
+        ok $r<changed>, "bind-then-write 正例 $desc：changed";
+        is $r<edits>.elems, 1, "bind-then-write 正例 $desc：1 edit";
+        is $r<edits>[0]<rule>, 'bind-then-write', "bind-then-write 正例 $desc：rule";
+        is $r<edits>[0]<safety>, 'safe', "bind-then-write 正例 $desc：safety=safe";
+        ok !$r<after>.contains(':= '), "bind-then-write 正例 $desc：after 无 := 值绑定";
+        ok $r<verification><ok>, "bind-then-write 正例 $desc：闭环验证 ok";
+        ok $r<verification><no_new_findings>, "bind-then-write 正例 $desc：无新增诊断";
+        ok $r<verification><targeted_fixed>, "bind-then-write 正例 $desc：目标诊断消失";
+        ok $r<verification><idempotent>, "bind-then-write 正例 $desc：幂等";
+        my $r2 = fix-at($r<after>, $name, ['bind-then-write'], :unsafe(True));
+        nok $r2<changed>, "bind-then-write 正例 $desc：二次运行 changed=false";
+        is $r2<edits>.elems, 0, "bind-then-write 正例 $desc：二次运行 0 edit";
+    }
+
+    my @neg = (
+        ("btw-n1.raku", "my \$x := 1 + 2;\nsay \$x;\n", '值绑定后只读'),
+        ("btw-n2.raku", "my \$y := 0;\nmy \$x := \$y;\n\$x = 3;\nsay \$x;\n", '容器别名写穿合法'),
+        ("btw-n3.raku", "my \$z = 1;\n\$z = 2;\nsay \$z;\n", '普通 = 赋值'),
+    );
+    for @neg -> ($name, $src, $desc) {
+        my $r = fix-at($src, $name, ['bind-then-write'], :unsafe(True));
+        nok $r<changed>, "bind-then-write 反例 $desc：不触发";
+        is $r<edits>.elems, 0, "bind-then-write 反例 $desc：0 edit";
+        is $r<suggested>.elems, 0, "bind-then-write 反例 $desc：0 suggested";
+    }
+}
+
+# ---------- 3) prefer-bind（review）：3 正例 + 3 反例 + 策略 ----------
+{
+    my @pos = (
+        ("pb1.raku", "my \$a = 42;\nsay \$a;\n", '整数字面量'),
+        ("pb2.raku", "my \$b = \"hello\";\nsay \$b;\n", '字符串字面量'),
+        ("pb3.raku", "my \$c = 1 + 2 * 3;\nsay \$c;\n", '运算结果'),
+    );
+    for @pos -> ($name, $src, $desc) {
+        my $r = fix-at($src, $name, ['prefer-bind'], :unsafe(True));
+        ok $r<ok>, "prefer-bind 正例 $desc：验证通过";
+        ok $r<changed>, "prefer-bind 正例 $desc：changed";
+        is $r<edits>.elems, 1, "prefer-bind 正例 $desc：1 edit";
+        is $r<edits>[0]<rule>, 'prefer-bind', "prefer-bind 正例 $desc：rule";
+        is $r<edits>[0]<safety>, 'review', "prefer-bind 正例 $desc：safety=review";
+        ok $r<after>.contains(':= '), "prefer-bind 正例 $desc：after 改为 :=";
+        ok $r<verification><ok>, "prefer-bind 正例 $desc：闭环验证 ok";
+        ok $r<verification><idempotent>, "prefer-bind 正例 $desc：幂等";
+        my $r2 = fix-at($r<after>, $name, ['prefer-bind'], :unsafe(True));
+        nok $r2<changed>, "prefer-bind 正例 $desc：二次运行 changed=false";
+    }
+
+    my @neg = (
+        ("pb-n1.raku", "my \$x = 1;\n\$x = 2;\nsay \$x;\n", '声明后被改写'),
+        ("pb-n2.raku", "my \$y := 0;\nmy \$x = \$y;\nsay \$x;\n", '初始化器是容器别名'),
+        ("pb-n3.raku", "my int \$n = 1;\nsay \$n;\n", '原生类型 my int 不能 :='),
+        ("pb-n4.raku", "my \$x := 1;\nsay \$x;\n", '已是不可变绑定'),
+        ("pb-n5.raku", "my \$x = 1; # reku: ignore[prefer-bind]\nsay \$x;\n", '抑制注释命中'),
+    );
+    for @neg -> ($name, $src, $desc) {
+        my $r = fix-at($src, $name, ['prefer-bind'], :unsafe(True));
+        nok $r<changed>, "prefer-bind 反例 $desc：不触发";
+        is $r<edits>.elems, 0, "prefer-bind 反例 $desc：0 edit";
+    }
+
+    # review 默认不应用（没有 --unsafe 时只进 suggested）
+    my $src = "my \$y = 4;\nsay \$y;\n";
+    my $r = fix-at($src, 'pb-policy.raku', ['prefer-bind']);
+    nok $r<changed>, 'prefer-bind 默认（非 unsafe）changed=false';
+    is $r<edits>.elems, 0, 'prefer-bind 默认 edits=0';
+    is $r<suggested>.elems, 1, 'prefer-bind 默认进 suggested';
+    is $r<suggested>[0]<safety>, 'review', 'suggested safety=review';
+    ok $r<ok>, 'prefer-bind 仅建议时 ok=true（无变更/未破坏语法）';
+    my $r2 = fix-at($src, 'pb-policy.raku', ['prefer-bind'], :safe-only(True));
+    is $r2<suggested>.elems, 0, '--safe-only 排除 review 建议';
+}
+
+# ---------- 4) unused-use（review）：3 正例 + 反例 + 行删除形态 ----------
+{
+    my @pos = (
+        ("uu1.raku", "use UnusedA;\nsay 1;\n", 'A'),
+        ("uu2.raku", "use UnusedB;\nmy \$x := 1;\nsay \$x;\n", 'B'),
+        ("uu3.raku", "use UnusedC;\nsay 2;\n", 'C'),
+    );
+    for @pos -> ($name, $src, $desc) {
+        my $r = fix-at($src, $name, ['unused-use'], :unsafe(True));
+        ok $r<ok>, "unused-use 正例 $desc：验证通过";
+        ok $r<changed>, "unused-use 正例 $desc：changed";
+        is $r<edits>.elems, 1, "unused-use 正例 $desc：1 edit";
+        is $r<edits>[0]<rule>, 'unused-use', "unused-use 正例 $desc：rule";
+        is $r<edits>[0]<safety>, 'safe', "unused-use 正例 $desc：纯声明模块 safety=safe";
+        ok !$r<after>.contains('use Unused'), "unused-use 正例 $desc：after 无 use 行";
+        ok $r<verification><ok>, "unused-use 正例 $desc：闭环验证 ok";
+        ok $r<verification><idempotent>, "unused-use 正例 $desc：幂等";
+        my $r2 = fix-at($r<after>, $name, ['unused-use'], :unsafe(True));
+        nok $r2<changed>, "unused-use 正例 $desc：二次运行 changed=false";
+    }
+
+    # 纯声明模块：即使不加 --unsafe，默认也作为 safe 应用
+    {
+        my $src = "use UnusedA;\nsay 1;\n";
+        my $r = fix-at($src, 'uu-default.raku', ['unused-use']);
+        ok $r<ok>, 'unused-use 纯声明模块默认：ok';
+        ok $r<changed>, 'unused-use 纯声明模块默认：changed';
+        is $r<edits>.elems, 1, 'unused-use 纯声明模块默认：1 edit';
+        is $r<edits>[0]<safety>, 'safe', 'unused-use 纯声明模块默认：safety=safe';
+        is $r<suggested>.elems, 0, 'unused-use 纯声明模块默认：无 suggested';
+        is $r<after>, "say 1;\n", 'unused-use 纯声明模块默认：删除整行';
+        ok $r<verification><ok>, 'unused-use 纯声明模块默认：闭环 ok';
+    }
+
+    # 含加载期副作用（BEGIN phaser / use / 非字面量初始化）的模块：保持 review
+    for <ImpurePhaser ImpureUse ImpureVar> -> $mod {
+        my $src = "use $mod;\nsay 1;\n";
+        my $name = "uu-impure-{$mod}.raku";
+        my $r = fix-at($src, $name, ['unused-use']);
+        ok $r<ok>, "unused-use 非纯 $mod：默认 ok";
+        nok $r<changed>, "unused-use 非纯 $mod：默认 changed=false（不落盘）";
+        is $r<edits>.elems, 0, "unused-use 非纯 $mod：默认 0 edit";
+        is $r<suggested>.elems, 1, "unused-use 非纯 $mod：进入 suggested";
+        is $r<suggested>[0]<safety>, 'review', "unused-use 非纯 $mod：suggested safety=review";
+
+        my $ru = fix-at($src, $name, ['unused-use'], :unsafe(True));
+        ok $ru<ok>, "unused-use 非纯 $mod：--unsafe 验证通过";
+        ok $ru<changed>, "unused-use 非纯 $mod：--unsafe changed";
+        is $ru<edits>.elems, 1, "unused-use 非纯 $mod：--unsafe 1 edit";
+        is $ru<edits>[0]<safety>, 'review', "unused-use 非纯 $mod：--unsafe safety=review";
+        is $ru<after>, "say 1;\n", "unused-use 非纯 $mod：--unsafe 删除整行";
+        ok $ru<verification><ok>, "unused-use 非纯 $mod：--unsafe 闭环 ok";
+
+        my $rs = fix-at($src, $name, ['unused-use'], :safe-only(True));
+        is $rs<suggested>.elems, 0, "unused-use 非纯 $mod：--safe-only 排除 review";
+        is $rs<edits>.elems, 0, "unused-use 非纯 $mod：--safe-only 不应用";
+    }
+
+    my @neg = (
+        ("uu-n1.raku", "use UnusedA;\nsay a-helper();\n", '导出符号被使用'),
+        ("uu-n2.raku", "use Test;\nsay 1;\n", '外部模块/非本地 provides'),
+        ("uu-n3.raku", "use v6.d;\nsay 1;\n", 'pragma'),
+        ("uu-n4.raku", "use UnusedA; # reku: ignore[unused-use]\nsay 1;\n", '抑制注释命中'),
+        ("uu-n5.raku", "use UnusedA; # a-helper 注释里出现也算用了（宁漏勿误）\nsay 1;\n", '注释文本命中候选（不触发）'),
+    );
+    for @neg -> ($name, $src, $desc) {
+        my $r = fix-at($src, $name, ['unused-use'], :unsafe(True));
+        nok $r<changed>, "unused-use 反例 $desc：不触发";
+        is $r<edits>.elems, 0, "unused-use 反例 $desc：0 edit";
+    }
+
+    # 同行还有代码：只删 use 语句本体与分号，保留同行其余部分
+    my $inline = "use UnusedA; say 1;\n";
+    my $ri = fix-at($inline, 'uu-inline.raku', ['unused-use'], :unsafe(True));
+    ok $ri<ok>, 'unused-use 行内语句：验证通过';
+    is $ri<after>, " say 1;\n", 'unused-use 行内语句：仅删除 use 本体+分号';
+    ok $ri<verification><ok>, 'unused-use 行内语句：闭环 ok';
+}
+
+# ---------- 4b) perl-to-raku（safe） ----------
+{
+    my $ptr1 = q:to/RAKU/;
+my $s = 42.perl;
+say $s.perl;
+say ".perl not a method";
+RAKU
+    my $r1 = fix-at($ptr1, 'ptr1.raku', ['perl-to-raku'], :unsafe(True));
+    ok $r1<ok>, 'perl-to-raku 正例 1：验证通过';
+    ok $r1<changed>, 'perl-to-raku 正例 1：changed';
+    is $r1<edits>.elems, 2, 'perl-to-raku 正例 1：2 edits';
+    ok ($r1<edits>.grep({ .<safety> eq 'safe' }).elems == $r1<edits>.elems),
+        'perl-to-raku 正例 1：safety=safe';
+    ok $r1<after>.contains('42.raku'), 'perl-to-raku 正例 1：42.perl→42.raku';
+    ok $r1<after>.contains('$s.raku'), 'perl-to-raku 正例 1：$s.perl→$s.raku';
+    ok $r1<after>.contains('".perl not a method"'), 'perl-to-raku 正例 1：字符串不被修改';
+    ok $r1<verification><ok>, 'perl-to-raku 正例 1：闭环验证 ok';
+    ok $r1<verification><idempotent>, 'perl-to-raku 正例 1：幂等';
+
+    my $ptr2 = q:to/RAKU/;
+say "x".perl;
+RAKU
+    my $r2 = fix-at($ptr2, 'ptr2.raku', ['perl-to-raku'], :unsafe(True));
+    ok $r2<ok> && $r2<changed>, 'perl-to-raku 正例 2：字面量接收者';
+    is $r2<edits>.elems, 1, 'perl-to-raku 正例 2：1 edit';
+    is $r2<after>.trim, 'say "x".raku;', 'perl-to-raku 正例 2：after 正确';
+
+    my $ptr3 = q:to/RAKU/;
+my $v = [1, 2];
+say $v.perl;
+RAKU
+    my $r3 = fix-at($ptr3, 'ptr3.raku', ['perl-to-raku'], :unsafe(True));
+    ok $r3<ok> && $r3<changed>, 'perl-to-raku 正例 3：变量接收者';
+    is $r3<edits>.elems, 1, 'perl-to-raku 正例 3：1 edit';
+    ok $r3<after>.contains('$v.raku'), 'perl-to-raku 正例 3：$v.perl→$v.raku';
+
+    my $r2b = fix-at($r1<after>, 'ptr1.raku', ['perl-to-raku'], :unsafe(True));
+    nok $r2b<changed>, 'perl-to-raku 二次运行 changed=false';
+    is $r2b<edits>.elems, 0, 'perl-to-raku 二次运行 0 edit';
+
+    my $custom-perl = q:to/RAKU/;
+class X {
+    method perl() { 1 }
+}
+say X.new.perl;
+RAKU
+    my @neg = (
+        ('ptr-n1.raku', "say \".perl not a method\";\n", '字符串内 .perl'),
+        ('ptr-n2.raku', "my \$perl = 1;\nsay \$perl;\n", '变量名 perl'),
+        ('ptr-n3.raku', "my \$o = 1;\nsay \$o.perl2;\n", '不同方法名 perl2'),
+        ('ptr-n4.raku', "say 42.perl; # reku: ignore[perl-to-raku]\n", '抑制注释命中'),
+        ('ptr-n5.raku', $custom-perl, '文件自定义 method perl 时保守跳过'),
+    );
+    for @neg -> ($name, $src, $desc) {
+        my $r = fix-at($src, $name, ['perl-to-raku'], :unsafe(True));
+        nok $r<changed>, "perl-to-raku 反例 $desc：不触发";
+        is $r<edits>.elems, 0, "perl-to-raku 反例 $desc：0 edit";
+    }
+}
+
+# ---------- 4c) perl-var-to-raku（safe） ----------
+{
+    my $pvt1 = q:to/RAKU/;
+my $x = $*PERL;
+say $x;
+RAKU
+    my $r1 = fix-at($pvt1, 'pvt1.raku', ['perl-var-to-raku'], :unsafe(True));
+    ok $r1<ok>, 'perl-var-to-raku 正例 1：验证通过';
+    ok $r1<changed>, 'perl-var-to-raku 正例 1：changed';
+    is $r1<edits>.elems, 1, 'perl-var-to-raku 正例 1：1 edit';
+    is $r1<edits>[0]<safety>, 'safe', 'perl-var-to-raku 正例 1：safety=safe';
+    ok $r1<after>.contains('$*RAKU'), 'perl-var-to-raku 正例 1：改为 $*RAKU';
+    ok !$r1<after>.contains('$*PERL'), 'perl-var-to-raku 正例 1：无 $*PERL 残留';
+    ok $r1<verification><ok>, 'perl-var-to-raku 正例 1：闭环 ok';
+    ok $r1<verification><idempotent>, 'perl-var-to-raku 正例 1：幂等';
+
+    my $pvt2 = q:to/RAKU/;
+say $*PERL.name;
+RAKU
+    my $r2 = fix-at($pvt2, 'pvt2.raku', ['perl-var-to-raku'], :unsafe(True));
+    ok $r2<ok> && $r2<changed>, 'perl-var-to-raku 正例 2：方法调用接收者';
+    is $r2<edits>.elems, 1, 'perl-var-to-raku 正例 2：1 edit';
+    is $r2<after>.trim, 'say $*RAKU.name;', 'perl-var-to-raku 正例 2：after 正确';
+
+    my $pvt3 = q:to/RAKU/;
+my $p = $*PERL;
+say $p.WHAT;
+RAKU
+    my $r3 = fix-at($pvt3, 'pvt3.raku', ['perl-var-to-raku'], :unsafe(True));
+    ok $r3<ok> && $r3<changed>, 'perl-var-to-raku 正例 3：赋值右侧';
+    is $r3<edits>.elems, 1, 'perl-var-to-raku 正例 3：1 edit';
+
+    my $r2b = fix-at($r1<after>, 'pvt1.raku', ['perl-var-to-raku'], :unsafe(True));
+    nok $r2b<changed>, 'perl-var-to-raku 二次运行 changed=false';
+
+    my @neg = (
+        ('pvt-n1.raku', "my \$x = \$*RAKU;\nsay \$x;\n", '已是 $*RAKU'),
+        ('pvt-n2.raku', "say '\$*PERL';\n", '单引号字符串内文本'),
+        ('pvt-n3.raku', "say \$*PERL; # reku: ignore[perl-var-to-raku]\n", '抑制注释命中'),
+    );
+    for @neg -> ($name, $src, $desc) {
+        my $r = fix-at($src, $name, ['perl-var-to-raku'], :unsafe(True));
+        nok $r<changed>, "perl-var-to-raku 反例 $desc：不触发";
+        is $r<edits>.elems, 0, "perl-var-to-raku 反例 $desc：0 edit";
+    }
+}
+
+# ---------- 5) 不可自动修复的 missing-type 保持不动 ----------
+{
+    my $src = q:to/RAKU/;
+class C {
+    method m($x) { $x }
+}
+RAKU
+    my @f = Reku::Lint.new.lint-text($src, 'mt.raku', :root($tmp));
+    ok @f.grep({ .<rule> eq 'missing-type' }).elems >= 1, '夹具：missing-type 诊断存在';
+    my $r = Reku::Fix::fix-file($src, @f, :name('mt.raku'), :root($tmp.Str));
+    nok $r<changed>, 'missing-type 无自动修复：changed=false';
+    is $r<edits>.elems, 0, 'missing-type：0 edit';
+    is $r<after>, $src, 'missing-type：源码原样';
+    ok $r<ok>, 'missing-type：无可用修复时 ok=true';
+}
+
+# ---------- 6) 组合策略：默认只应用 safe；--safe-only；--unsafe；--rules ----------
+{
+    my $src = q:to/RAKU/;
+unit module Combo;
+use UnusedA;
+my $x := 1 + 2;
+$x = 3;
+my $y = 4;
+say $y;
+say $x;
+RAKU
+    # 这个 fixture 有 unit module，lint-text 用 rel 名 Combo.rakumod（root/lib 无需自身文件）
+    my $r = fix-at($src, 'combo.raku');
+    ok $r<ok>, '组合默认策略：验证通过';
+    ok $r<changed>, '组合默认策略：changed';
+    is $r<edits>.map(*<rule>).List.sort.join(','), 'bind-then-write,unused-use',
+        '组合默认应用 safe（unused-use 纯声明模块 + bind-then-write）';
+    is $r<suggested>.map(*<rule>).List.sort.join(','), 'prefer-bind',
+        '组合默认 review 只留 prefer-bind 进 suggested';
+    ok !$r<after>.contains('use UnusedA;'), '组合默认删除纯声明模块 use 行';
+    ok $r<after>.contains('my $y = 4;'), '组合默认保留 prefer-bind 原样';
+    ok $r<after>.contains('my $x = 1 + 2;'), '组合默认应用 bind-then-write';
+    ok $r<verification><ok>, '组合默认：闭环验证 ok';
+    ok $r<verification><idempotent>, '组合默认（safe 级别）幂等';
+    ok $r<verification><remaining>.grep({ .<rule> eq 'unused-use' }).elems == 0,
+        '组合默认 remaining 无 unused-use（已修）';
+    ok $r<verification><remaining>.grep({ .<rule> eq 'prefer-bind' }).elems == 1,
+        '组合默认 remaining 保留 prefer-bind 诊断';
+
+    my $rs = fix-at($src, 'combo.raku', :safe-only(True));
+    is $rs<suggested>.elems, 0, '--safe-only：无 suggested';
+    is $rs<edits>.map(*<rule>).List.sort.join(','), 'bind-then-write,unused-use',
+        '--safe-only：应用两条 safe（含纯声明 unused-use）';
+    ok !$rs<after>.contains('use UnusedA;'), '--safe-only：删除纯声明模块 use';
+    ok $rs<verification><ok>, '--safe-only：验证 ok';
+
+    my $ru = fix-at($src, 'combo2.raku', :unsafe(True));
+    ok $ru<ok>, '--unsafe：验证通过';
+    ok $ru<changed>, '--unsafe：changed';
+    is $ru<edits>.map(*<rule>).List.sort.join(','), 'bind-then-write,prefer-bind,unused-use',
+        '--unsafe：三条规则全部应用';
+    is $ru<suggested>.elems, 0, '--unsafe：无 suggested';
+    ok !$ru<after>.contains('use UnusedA;'), '--unsafe：删除 use 行';
+    ok $ru<after>.contains('my $y := 4;'), '--unsafe：prefer-bind 改为 :=';
+    ok $ru<after>.contains('my $x = 1 + 2;'), '--unsafe：bind-then-write 改为 =';
+    ok $ru<verification><ok>, '--unsafe：闭环验证 ok';
+    ok $ru<verification><idempotent>, '--unsafe：幂等';
+    is $ru<verification><remaining>.elems, 0, '--unsafe：remains 为空';
+
+    my $r2 = fix-at($ru<after>, 'combo2.raku', :unsafe(True));
+    nok $r2<changed>, '--unsafe 后二次运行 changed=false';
+    is $r2<edits>.elems, 0, '--unsafe 后二次运行 0 edit';
+
+    my $rr = fix-at($src, 'combo3.raku', ['prefer-bind'], :unsafe(True));
+    is $rr<edits>.map(*<rule>).List.join(','), 'prefer-bind', '--rules=prefer-bind 只应用该规则';
+    ok $rr<after>.contains('use UnusedA;'), '--rules=prefer-bind 不动 use';
+    ok $rr<after>.contains('my $x := 1 + 2;'), '--rules=prefer-bind 不动 bind-then-write';
+    ok $rr<verification><ok>, '--rules 子集：验证 ok';
+}
+
+# ---------- 7) CRLF / BOM 保真 ----------
+{
+    my $bom = "\x[FEFF]";
+    my $src = $bom ~ "use UnusedA;\r\nmy \$x := 1 + 2;\r\n\$x = 3;\r\n";
+    my $r = fix-at($src, 'crlf.raku', :unsafe(True));
+    ok $r<ok>, 'CRLF+BOM：验证通过';
+    ok $r<after>.starts-with($bom), 'CRLF+BOM：BOM 保留';
+    ok $r<after>.contains("my \$x = 1 + 2;\r\n"), 'CRLF+BOM：绑定修复保留 CRLF';
+    ok !$r<after>.contains('use UnusedA;'), 'CRLF+BOM：use 行删除';
+    is $r<after>.indices("\r\n").elems, 2, 'CRLF+BOM：剩余 2 个 CRLF（无拆散）';
+    ok !$r<after>.contains("\n\n"), 'CRLF+BOM：无空行残留';
+}
+
+# ---------- 8) CLI：dry-run / --diff / --write / --unsafe / --rules / 错误路径 ----------
+sub run-cli(*@args --> Hash) {
+    my $p = run $raku, $cli, |@args, :out, :err;
+    %( exitcode => $p.exitcode, out => $p.out.slurp(:close), err => $p.err.slurp(:close) );
+}
+
+my $cdir = $tmp.add('cli');
+$cdir.mkdir;
+my $cfile = $cdir.add('app.raku');
+
+# 8.1 默认 dry-run（JSON）：有待应用 safe edit → exit 1；不落盘
+$cfile.spurt("my \$x := 1 + 2;\n\$x = 3;\nmy \$y = 4;\nsay \$y;\nsay \$x;\n", :enc('utf8'));
+{
+    my %r = run-cli('fix', $cdir.Str, '--json');
+    is %r<exitcode>, 1, 'CLI fix 默认 dry-run 有待改 exit 1';
+    my $j = from-json(%r<out>);
+    is $j<kind>, 'fix', 'CLI fix JSON kind=fix';
+    ok $j<dry_run>, 'CLI fix 默认 dry_run=true';
+    nok $j<write>, 'CLI fix 默认 write=false';
+    ok $j<ok>, 'CLI fix dry-run ok=true（无验证错误）';
+    is $j<changed>, 1, 'CLI fix changed=1';
+    is $j<edits>, 1, 'CLI fix edits=1';
+    is $j<suggested>, 1, 'CLI fix suggested=1（prefer-bind review）';
+    is $j<written>, 0, 'CLI fix dry-run written=0';
+    is $j<results>[0]<edits>[0]<rule>, 'bind-then-write', 'CLI fix edits[0].rule';
+    ok $j<results>[0]<edits>[0]<range><start><line> == 0, 'CLI fix edit range 0 基行号';
+    ok $j<results>[0]<edits>[0]<range><start><character> == 6, 'CLI fix edit range 0 基列号';
+    ok $j<results>[0]<verification><ok>, 'CLI fix 结果带 verification.ok';
+    ok $cfile.slurp.contains('my $x := 1 + 2;'), 'CLI fix dry-run 不修改文件';
+}
+# 8.2 --diff 文本 + --safe-only
+{
+    my %r = run-cli('fix', $cdir.Str, '--diff');
+    is %r<exitcode>, 1, 'CLI fix --diff 有待改 exit 1';
+    ok %r<out>.contains('--- a/app.raku'), 'CLI fix --diff 输 unified diff ---';
+    ok %r<out>.contains('+my $x = 1 + 2;'), 'CLI fix --diff 输出修复行';
+    ok %r<out>.contains('suggested/--unsafe'), 'CLI fix 文本提示 review 建议';
+    ok $cfile.slurp.contains('my $x := 1 + 2;'), 'CLI fix --diff 不修改文件';
+}
+{
+    my %r = run-cli('fix', $cdir.Str, '--safe-only', '--json');
+    my $j = from-json(%r<out>);
+    is $j<suggested>, 0, 'CLI fix --safe-only suggested=0';
+    is $j<edits>, 1, 'CLI fix --safe-only 仍有 safe edit';
+}
+# 8.3 --write 落盘；二次运行无 safe 改动 exit 0
+{
+    my %r = run-cli('fix', $cdir.Str, '--write', '--json');
+    is %r<exitcode>, 0, 'CLI fix --write exit 0';
+    my $j = from-json(%r<out>);
+    ok $j<ok>, 'CLI fix --write ok=true';
+    nok $j<dry_run>, 'CLI fix --write dry_run=false';
+    is $j<written>, 1, 'CLI fix --write written=1';
+    is $j<changed>, 1, 'CLI fix --write changed=1';
+    is $j<suggested>, 1, 'CLI fix --write 默认不动 review 建议';
+    ok $cfile.slurp.contains('my $x = 1 + 2;'), 'CLI fix --write 落盘 bind-then-write';
+    ok $cfile.slurp.contains('my $y = 4;'), 'CLI fix --write 默认保留 prefer-bind';
+    is %r<err>, '', 'CLI fix --write stderr 为空';
+}
+{
+    my %r = run-cli('fix', $cdir.Str, '--write', '--json');
+    is %r<exitcode>, 0, 'CLI fix 二次 --write exit 0';
+    my $j = from-json(%r<out>);
+    is $j<changed>, 0, 'CLI fix 二次 --write changed=0';
+    is $j<edits>, 0, 'CLI fix 二次 --write edits=0';
+    is $j<written>, 0, 'CLI fix 二次 --write written=0';
+    is $j<suggested>, 1, 'CLI fix 二次 --write 仍有 review 建议';
+}
+# 8.4 --unsafe 应用 review
+{
+    my %r = run-cli('fix', $cdir.Str, '--write', '--unsafe', '--json');
+    is %r<exitcode>, 0, 'CLI fix --write --unsafe exit 0';
+    my $j = from-json(%r<out>);
+    ok $j<unsafe>, 'CLI fix --unsafe 回显 unsafe=true';
+    is $j<written>, 1, 'CLI fix --write --unsafe written=1';
+    is $j<changed>, 1, 'CLI fix --write --unsafe changed=1';
+    ok $cfile.slurp.contains('my $y := 4;'), 'CLI fix --unsafe 落盘 prefer-bind';
+    ok $j<results>[0]<verification><ok>, 'CLI fix --unsafe verification.ok';
+}
+{
+    my %r = run-cli('fix', $cdir.Str, '--write', '--unsafe', '--json');
+    is %r<exitcode>, 0, 'CLI fix --unsafe 二次运行 exit 0';
+    my $j = from-json(%r<out>);
+    is $j<changed>, 0, 'CLI fix --unsafe 二次运行 changed=0';
+    is $j<edits>, 0, 'CLI fix --unsafe 二次运行 edits=0';
+    is $j<suggested>, 0, 'CLI fix --unsafe 二次运行 suggested=0';
+}
+# 8.5 --rules 过滤 + 参数/路径错误
+{
+    $cfile.spurt("my \$x := 1 + 2;\n\$x = 3;\n", :enc('utf8'));
+    my %r = run-cli('fix', $cdir.Str, '--rules=prefer-bind', '--json');
+    is %r<exitcode>, 0, 'CLI fix --rules=prefer-bind 无该规则命中 exit 0';
+    my $j = from-json(%r<out>);
+    is $j<edits>, 0, 'CLI fix --rules 过滤后 edits=0';
+    is $j<candidates>, 0, 'CLI fix --rules 过滤后 candidates=0（不读无关文件）';
+
+    my %bad-rule = run-cli('fix', $cdir.Str, '--rules=nope', '--json');
+    is %bad-rule<exitcode>, 2, 'CLI fix 未知规则 exit 2';
+    my $bj = from-json(%bad-rule<out>);
+    nok $bj<ok>, 'CLI fix 未知规则 ok=false';
+    ok $bj<error>.contains('nope'), 'CLI fix 未知规则错误说明';
+
+    my %miss = run-cli('fix', $tmp.add('nope-dir').Str, '--json');
+    is %miss<exitcode>, 2, 'CLI fix 路径不存在 exit 2';
+    nok from-json(%miss<out>)<ok>, 'CLI fix 路径不存在 ok=false';
+
+    my %conflict = run-cli('fix', $cdir.Str, '--write', '--dry-run', '--json');
+    is %conflict<exitcode>, 2, 'CLI fix --write 与 --dry-run 互斥 exit 2';
+    my %conflict2 = run-cli('fix', $cdir.Str, '--safe-only', '--unsafe', '--json');
+    is %conflict2<exitcode>, 2, 'CLI fix --safe-only 与 --unsafe 互斥 exit 2';
+}
+# 8.5b 新增 safe 规则（perl-to-raku / perl-var-to-raku）经 CLI 落盘
+{
+    my $ndir = $tmp.add('cli-new-safe');
+    $ndir.mkdir;
+    my $nf = $ndir.add('legacy.raku');
+    $nf.spurt(q:to/RAKU/, :enc('utf8'));
+say 42.perl;
+say $*PERL.name;
+RAKU
+    my %r = run-cli('fix', $ndir.Str, '--write', '--json');
+    is %r<exitcode>, 0, 'CLI fix 新 safe 规则 --write exit 0';
+    my $j = from-json(%r<out>);
+    ok $j<ok>, 'CLI fix 新 safe 规则 ok=true';
+    is $j<written>, 1, 'CLI fix 新 safe 规则 written=1';
+    is $j<changed>, 1, 'CLI fix 新 safe 规则 changed=1';
+    is $j<results>[0]<edits>.elems, 2, 'CLI fix 新 safe 规则 2 edits';
+    is $j<results>[0]<edits>.map(*<rule>).List.sort.join(','),
+        'perl-to-raku,perl-var-to-raku', 'CLI fix 新 safe 规则 id';
+    ok $nf.slurp.contains('42.raku'), 'CLI fix 落盘 .raku';
+    ok $nf.slurp.contains('$*RAKU.name'), 'CLI fix 落盘 $*RAKU';
+    nok $nf.slurp.contains('$*PERL'), 'CLI fix 无 $*PERL 残留';
+    my %r2 = run-cli('fix', $ndir.Str, '--write', '--json');
+    is %r2<exitcode>, 0, 'CLI fix 新 safe 规则二次运行 exit 0';
+    my $j2 = from-json(%r2<out>);
+    is $j2<changed>, 0, 'CLI fix 新 safe 规则二次运行 changed=0';
+}
+
+# 8.5c 纯声明模块的 unused-use 在 --safe-only 下也可落盘
+{
+    my $pdir = $tmp.add('cli-pure-use');
+    $pdir.mkdir;
+    ($pdir.add('lib')).mkdir;
+    $pdir.add('lib/PureCli.rakumod').spurt(q:to/RAKU/, :enc('utf8'));
+unit module PureCli;
+our sub pure-helper() is export { 1 }
+RAKU
+    my $pf = $pdir.add('app.raku');
+    $pf.spurt(q:to/RAKU/, :enc('utf8'));
+use PureCli;
+say 1;
+RAKU
+    my %r = run-cli('fix', $pdir.Str, '--safe-only', '--write', '--json');
+    is %r<exitcode>, 0, 'CLI fix 纯声明 unused-use --safe-only --write exit 0';
+    my $j = from-json(%r<out>);
+    ok $j<ok>, 'CLI fix 纯声明 unused-use ok=true';
+    is $j<written>, 1, 'CLI fix 纯声明 unused-use written=1';
+    is $j<results>[0]<edits>[0]<rule>, 'unused-use', 'CLI fix 纯声明 unused-use 规则命中';
+    is $j<results>[0]<edits>[0]<safety>, 'safe', 'CLI fix 纯声明 unused-use safety=safe';
+    ok !$pf.slurp.contains('use PureCli;'), 'CLI fix 纯声明 unused-use 已删除 use 行';
+}
+
+# 8.6 parse-error 文件不写、exit 1、结果 ok=false
+{
+    my $pdir = $tmp.add('parse-err');
+    $pdir.mkdir;
+    my $bad = $pdir.add('bad.raku');
+    $bad.spurt('sub foo( {' ~ "\n", :enc('utf8'));
+    my %r = run-cli('fix', $pdir.Str, '--write', '--json');
+    is %r<exitcode>, 1, 'CLI fix parse-error exit 1';
+    my $j = from-json(%r<out>);
+    nok $j<ok>, 'CLI fix parse-error ok=false';
+    nok $j<results>[0]<ok>, 'CLI fix parse-error 结果 ok=false';
+    ok $j<results>[0]<error>.contains('解析失败'), 'CLI fix parse-error 错误信息';
+    is $j<written>, 0, 'CLI fix parse-error 不写文件';
+    ok $bad.slurp.contains('sub foo( {'), 'CLI fix parse-error 文件未修改';
+}
+
+# ---------- 9) CLI --staged 只修暂存区文件 ----------
+{
+    my $gdir = $tmp.add('gitproj');
+    $gdir.mkdir;
+    my $staged = $gdir.add('staged.raku');
+    my $other  = $gdir.add('other.raku');
+    my $src = "my \$x := 1 + 2;\n\$x = 3;\nsay \$x;\n";
+    $staged.spurt($src, :enc('utf8'));
+    $other.spurt($src, :enc('utf8'));
+    run('git', '-C', $gdir.Str, 'init', '-q');
+    run('git', '-C', $gdir.Str, 'add', 'staged.raku');
+    my %r = run-cli('fix', $gdir.Str, '--staged', '--write', '--json');
+    is %r<exitcode>, 0, 'CLI fix --staged --write exit 0';
+    my $j = from-json(%r<out>);
+    is $j<files>, 1, 'CLI fix --staged 只发现 1 个暂存文件';
+    is $j<written>, 1, 'CLI fix --staged 写入 1 个文件';
+    ok $staged.slurp.contains('my $x = 1 + 2;'), 'CLI fix --staged 修复暂存文件';
+    ok $other.slurp.contains('my $x := 1 + 2;'), 'CLI fix --staged 不动未暂存文件';
+}
+
+done-testing;

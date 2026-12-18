@@ -1,0 +1,318 @@
+use Test;
+use lib 'lib';
+use JSON::Fast;
+use Reku::Workspace;
+use Reku::Rename;
+
+# v1.15.0 —— Reku::Workspace 项目索引 + 跨文件导出符号重命名。
+
+my $raku := $*EXECUTABLE.absolute.Str;
+my $cli := $*PROGRAM.IO.parent.parent.add('bin/reku.raku').absolute.Str;
+my $tmp = $*TMPDIR.add("reku-ws-rename-{$*PID}-" ~ now.floor);
+$tmp.mkdir;
+
+sub rm-tree(IO::Path $d) {
+    return unless $d.e;
+    for $d.dir -> $c { $c.d ?? rm-tree($c) !! (try $c.unlink) }
+    try $d.rmdir;
+}
+END { try rm-tree($tmp) }
+
+sub run-cli(*@args --> Hash) {
+    my $p = run $raku, $cli, |@args, :out, :err;
+    %( exitcode => $p.exitcode, out => $p.out.slurp(:close), err => $p.err.slurp(:close) );
+}
+
+sub write-src(IO::Path $base, Str:D $rel, Str:D $code --> IO::Path) {
+    my $f = $base.add($rel);
+    my $dir = $f.parent;
+    my $cur = $base;
+    for $dir.relative($base).Str.subst('\\', '/', :g).split('/') -> $part {
+        next unless $part.chars && $part ne '.';
+        $cur = $cur.add($part);
+        $cur.mkdir unless $cur.d;
+    }
+    $f.spurt($code, :enc('utf8'));
+    $f;
+}
+
+# ---------- 1) Workspace 索引 ----------
+{
+    my $ws = $tmp.add('ws');
+    $ws.mkdir;
+    write-src($ws, 'lib/Foo.rakumod', q:to/RAKU/);
+unit module Foo;
+our sub exported($x) is export { $x + 1 }
+our sub internal($x) { exported($x) }
+class Widget {
+    method run() { 1 }
+}
+my $counter = 0;
+RAKU
+    write-src($ws, 'app.raku', q:to/RAKU/);
+use Foo;
+my $v = exported(1);
+say Foo::internal(2);
+say &exported(3);
+say Foo::Widget.new.run;
+RAKU
+    my $idx = workspace-index($ws.Str);
+    is $idx<schema>, 'reku-workspace-1', 'Workspace schema=reku-workspace-1';
+    ok $idx<ok>, 'Workspace index ok=true';
+    is-deeply @($idx<files>).List, ('app.raku', 'lib/Foo.rakumod').List, 'Workspace files 相对路径排序';
+    is $idx<modules><Foo>, 'lib/Foo.rakumod', 'modules Foo => lib/Foo.rakumod';
+    is-deeply @($idx<parse_errors>).List, ().List, 'Workspace parse_errors 空';
+
+    my @syms = @($idx<symbols>);
+    my $mod = @syms.first({ .<kind> eq 'module' && .<qualified> eq 'Foo' });
+    ok $mod.defined, 'symbols 含 module Foo';
+    is $mod<file>, 'lib/Foo.rakumod', 'module Foo file 相对路径';
+
+    my $exp = @syms.first({ .<kind> eq 'subroutine' && .<name> eq 'exported' });
+    ok $exp.defined, 'symbols 含 subroutine exported';
+    is $exp<qualified>, 'Foo::exported', 'symbol qualified=Foo::exported';
+    is $exp<package>, 'Foo', 'symbol package=Foo';
+    ok $exp<exported>, 'exported=true';
+    ok $exp<default_export>, 'default_export=true';
+    my $int = @syms.first({ .<kind> eq 'subroutine' && .<name> eq 'internal' });
+    ok $int.defined, 'symbols 含 subroutine internal';
+    nok $int<exported>, 'internal exported=false';
+
+    my $meth = @syms.first({ .<kind> eq 'method' && .<name> eq 'run' });
+    ok $meth.defined, 'symbols 含 method run';
+    is $meth<qualified>, 'Foo::Widget::run', 'method qualified=Foo::Widget::run (class 限定)';
+    my $var = @syms.first({ .<kind> eq 'variable' && .<name> eq '$counter' });
+    ok $var.defined, 'symbols 含 variable $counter';
+    is $var<scope>, 'my', 'variable scope=my';
+
+    my @refs = @($idx<references>);
+    my $call-exp = @refs.first({ .<file> eq 'app.raku' && .<kind> eq 'call' && .<name> eq 'exported' });
+    ok $call-exp.defined, 'references 含 app.raku 未限定 call exported';
+    my $qcall = @refs.first({ .<file> eq 'app.raku' && .<kind> eq 'qualified-call' && .<name> eq 'Foo::internal' });
+    ok $qcall.defined, 'references 含 app.raku qualified-call Foo::internal';
+    is $qcall<unqualified>, 'internal', 'qualified-call unqualified=internal';
+    my $callable = @refs.first({ .<file> eq 'app.raku' && .<kind> eq 'variable-ref' && .<name> eq '&exported' });
+    ok $callable.defined, 'references 含 &exported 可调用引用';
+    my $mcall = @refs.first({ .<kind> eq 'method-call' && .<name> eq 'run' });
+    ok $mcall.defined, 'references 含 method-call run';
+
+    my @imps = @($idx<imports><app.raku> // ());
+    ok @imps.elems == 1, 'app.raku imports 1 条';
+    is @imps[0]<module>, 'Foo', 'import module=Foo';
+    is @imps[0]<kind>, 'use', 'import kind=use';
+    is $idx<counts><parse_errors>, 0, 'counts.parse_errors=0';
+    is $idx<counts><symbols>, @syms.elems, 'counts.symbols 一致';
+    is $idx<counts><references>, @refs.elems, 'counts.references 一致';
+}
+{
+    # parse 失败不崩：记录 parse_errors，ok=false
+    my $bad = $tmp.add('ws-bad');
+    $bad.mkdir;
+    write-src($bad, 'bad.raku', 'sub foo( {' ~ "\n");
+    my $idx = workspace-index($bad.Str);
+    nok $idx<ok>, 'parse 失败 Workspace ok=false';
+    is @($idx<parse_errors>).elems, 1, 'parse_errors=1';
+    is @($idx<parse_errors>)[0]<stage>, 'parse', 'parse_error stage=parse';
+}
+
+# ---------- 2) 跨文件导出 sub 重命名 ----------
+my $proj = $tmp.add('proj');
+$proj.mkdir;
+write-src($proj, 'lib/Foo.rakumod', q:to/RAKU/);
+unit module Foo;
+our sub bar($x) is export { "hi $x" }
+our sub helper() { bar("internal") }
+RAKU
+write-src($proj, 'lib/Other.rakumod', q:to/RAKU/);
+unit module Other;
+use Foo;
+our sub other() is export { bar("other") }
+RAKU
+write-src($proj, 'lib/Unrelated.rakumod', q:to/RAKU/);
+unit module Unrelated;
+our sub u() is export { 1 }
+RAKU
+write-src($proj, 'app.raku', q:to/RAKU/);
+use Foo;
+say bar("bob");
+say Foo::bar("qualified");
+say &bar("callable");
+RAKU
+{
+    my $r = rename-workspace($proj.Str, 'bar', 'hello');
+    ok $r<ok>, '跨文件导出 sub rename ok';
+    is $r<kind>, 'rename', 'kind=rename';
+    is $r<symbol_kind>, 'subroutine', 'symbol_kind=subroutine';
+    ok $r<changed>, 'changed=true';
+    is (($r<edits> // ()).elems), 6, 'edits=6（声明 1 + 调用 4 + &bar 1）';
+    my @es = @($r<edits>);
+    is @es.grep({ .<kind> eq 'declaration' }).elems, 1, '1 个 declaration';
+    is @es.grep({ .<kind> eq 'call' }).elems, 4, '4 个 call（含限定调用）';
+    is @es.grep({ .<kind> eq 'callable-ref' }).elems, 1, '1 个 callable-ref (&bar)';
+    is @($r<files>).elems, 3, '改动 3 个文件（Foo/Other/app；Unrelated 不动）';
+    for @($r<files>) -> $fr {
+        ok $fr<syntax_ok>, "{$fr<rel>} 临时工作区语法验证 ok";
+        is $fr<error>, '', "{$fr<rel>} 无验证错误";
+    }
+    my %after = @($r<files>).map({ .<rel> => .<after> });
+    ok %after<lib/Foo.rakumod>.contains('our sub hello($x) is export'), 'Foo 声明改名';
+    ok %after<lib/Foo.rakumod>.contains('hello("internal")'), 'Foo 内部调用改名';
+    ok %after<lib/Other.rakumod>.contains('hello("other")'), 'Other 跨文件未限定调用改名';
+    ok %after<app.raku>.contains('say hello("bob");'), 'app 未限定调用改名';
+    ok %after<app.raku>.contains('say Foo::hello("qualified");'), 'app 限定调用仅改后缀';
+    ok %after<app.raku>.contains('say &hello("callable");'), 'app &bar 可调用引用改名';
+    ok !%after<app.raku>.contains('bar'), 'app 无旧名残留';
+    ok !%after<lib/Foo.rakumod>.contains('sub bar'), 'Foo 无旧声明残留';
+    ok !%after<lib/Other.rakumod>.contains('bar('), 'Other 无旧调用残留';
+
+    # dry-run 不写盘（library 本来就不写）
+    ok $proj.add('lib/Foo.rakumod').slurp.contains('sub bar('), 'dry-run 磁盘仍是旧声明';
+    ok $proj.add('app.raku').slurp.contains('say bar('), 'dry-run 磁盘仍是旧调用';
+
+    # 包限定 old 消除歧义
+    my $rq = rename-workspace($proj.Str, 'Foo::bar', 'hey');
+    ok $rq<ok>, 'qualified old Foo::bar rename ok';
+    is @($rq<edits>).elems, 6, 'qualified old edits=6';
+    my %aq = @($rq<files>).map({ .<rel> => .<after> });
+    ok %aq<app.raku>.contains('say hey("bob");'), 'qualified old 仍改未限定调用';
+    ok %aq<app.raku>.contains('say Foo::hey("qualified");'), 'qualified old 改限定调用';
+
+    # 冲突 / 错误
+    {
+        my $conf = rename-workspace($proj.Str, 'bar', 'helper');
+        nok $conf<ok>, '目标作用域已有同名 sub 拒绝';
+        ok $conf<error>.contains('已存在子例程'), '冲突错误说明';
+    }
+    {
+        my $nf = rename-workspace($proj.Str, 'No::bar', 'x');
+        nok $nf<ok>, '限定找不到声明拒绝';
+        ok $nf<error>.contains('找不到'), '限定找不到说明';
+    }
+    {
+        my $bad = rename-workspace($proj.Str, 'Foo::', 'x');
+        nok $bad<ok>, '非法限定 old 拒绝';
+        my $badn = rename-workspace($proj.Str, 'bar', 'Foo::x');
+        nok $badn<ok>, 'new 含 :: 拒绝';
+        my $same = rename-workspace($proj.Str, 'bar', 'bar');
+        nok $same<ok>, 'old==new 拒绝';
+    }
+}
+
+# ---------- 3) 非导出 sub 的限定调用跨文件重命名 ----------
+{
+    my $qp = $tmp.add('qproj');
+    $qp.mkdir;
+    write-src($qp, 'lib/Mod.rakumod', q:to/RAKU/);
+unit module Mod;
+our sub secret() { 42 }
+our sub caller() { secret() }
+RAKU
+    write-src($qp, 'app.raku', q:to/RAKU/);
+use Mod;
+say Mod::secret();
+RAKU
+    my $r = rename-workspace($qp.Str, 'Mod::secret', 'revealed');
+    ok $r<ok>, '非导出 sub 限定重命名 ok';
+    is @($r<edits>).elems, 3, '非导出限定 edits=3（声明 + 同文件调用 + app 限定调用）';
+    my %after = @($r<files>).map({ .<rel> => .<after> });
+    ok %after<lib/Mod.rakumod>.contains('our sub revealed()'), 'Mod 声明改名';
+    ok %after<lib/Mod.rakumod>.contains('revealed()'), 'Mod 同包调用改名';
+    ok %after<app.raku>.contains('Mod::revealed()'), 'app 限定调用改名';
+    ok (@($r<files>).grep({ .<syntax_ok> }).elems == @($r<files>).elems),
+        '非导出限定验证全部 ok';
+}
+
+# ---------- 4) 同名导出歧义：裸名拒绝；限定 old 时消费方歧义拒绝 ----------
+{
+    my $amb = $tmp.add('amb');
+    $amb.mkdir;
+    write-src($amb, 'lib/A.rakumod', q:to/RAKU/);
+unit module A;
+our sub shared() is export { 1 }
+RAKU
+    write-src($amb, 'lib/B.rakumod', q:to/RAKU/);
+unit module B;
+our sub shared() is export { 2 }
+RAKU
+    write-src($amb, 'app.raku', q:to/RAKU/);
+use A;
+use B;
+say shared();
+RAKU
+    my $bare = rename-workspace($amb.Str, 'shared', 'renamed');
+    nok $bare<ok>, '裸名 shared 多声明拒绝';
+    ok $bare<error>.contains('声明'), '多声明错误说明';
+
+    my $qual = rename-workspace($amb.Str, 'A::shared', 'renamed');
+    nok $qual<ok>, '限定 A::shared 但 app 同时导入 A/B 同名导出 → 歧义拒绝';
+    ok $qual<error>.contains('歧义'), '歧义错误说明';
+}
+
+# ---------- 5) 工作区 parse 错误：rename 返回 stage=parse ----------
+{
+    my $bp = $tmp.add('badproj');
+    $bp.mkdir;
+    write-src($bp, 'lib/Good.rakumod', q:to/RAKU/);
+unit module Good;
+our sub ok-sub() is export { 1 }
+RAKU
+    write-src($bp, 'bad.raku', 'sub broken( {' ~ "\n");
+    my $r = rename-workspace($bp.Str, 'ok-sub', 'new-sub');
+    nok $r<ok>, '工作区 parse 失败 rename ok=false';
+    is $r<stage>, 'parse', 'rename stage=parse';
+    ok $r<error>.defined && $r<error>.chars > 0, 'rename 有 error';
+}
+
+# ---------- 6) CLI 跨文件 dry-run / --write / --json ----------
+{
+    my $cp = $tmp.add('cliproj');
+    $cp.mkdir;
+    my $foo = write-src($cp, 'lib/Foo.rakumod', q:to/RAKU/);
+unit module Foo;
+our sub bar($x) is export { "hi $x" }
+our sub helper() { bar("internal") }
+RAKU
+    my $other = write-src($cp, 'lib/Other.rakumod', q:to/RAKU/);
+unit module Other;
+use Foo;
+our sub other() is export { bar("other") }
+RAKU
+    my $app = write-src($cp, 'app.raku', q:to/RAKU/);
+use Foo;
+say bar("bob");
+say Foo::bar("qualified");
+say &bar("callable");
+RAKU
+    {
+        my %r = run-cli('rename', 'bar', 'hello', $cp.Str, '--json');
+        is %r<exitcode>, 0, 'CLI rename 跨文件 dry-run exit 0';
+        my $j = from-json(%r<out>);
+        ok $j<ok>, 'CLI rename 跨文件 ok';
+        is $j<symbol_kind>, 'subroutine', 'CLI rename symbol_kind=subroutine';
+        is $j<edits>.elems, 6, 'CLI rename edits=6';
+        is $j<written>, 0, 'CLI dry-run written=0';
+        ok $foo.slurp.contains('sub bar('), 'CLI dry-run 不改 Foo';
+        ok $app.slurp.contains('say bar('), 'CLI dry-run 不改 app';
+    }
+    {
+        my %r = run-cli('rename', 'bar', 'hello', $cp.Str, '--write', '--json');
+        is %r<exitcode>, 0, 'CLI rename 跨文件 --write exit 0';
+        my $j = from-json(%r<out>);
+        ok $j<ok>, 'CLI rename --write ok';
+        is $j<written>, 3, 'CLI rename --write written=3';
+        ok $foo.slurp.contains('our sub hello('), 'CLI --write Foo 声明';
+        ok $other.slurp.contains('hello("other")'), 'CLI --write Other 调用';
+        ok $app.slurp.contains('say hello("bob");'), 'CLI --write app 未限定调用';
+        ok $app.slurp.contains('say Foo::hello("qualified");'), 'CLI --write app 限定调用';
+        ok $app.slurp.contains('say &hello("callable");'), 'CLI --write app &bar';
+        nok $foo.slurp.contains('sub bar('), 'CLI --write Foo 无旧名';
+        nok $app.slurp.contains('bar('), 'CLI --write app 无旧名';
+    }
+    {
+        my %r = run-cli('rename', 'bar', 'again', $cp.Str, '--json');
+        is %r<exitcode>, 1, 'CLI 已改名后找不到 bar exit 1';
+        nok from-json(%r<out>)<ok>, 'CLI 找不到 ok=false';
+    }
+}
+
+done-testing;

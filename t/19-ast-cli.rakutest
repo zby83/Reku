@@ -1,0 +1,108 @@
+use Test;
+use JSON::Fast;
+
+# v1.7.0 —— `reku ast dump` CLI 契约（JSON / JSONL / tree / --out / 错误路径）。
+
+my $root = $*PROGRAM.IO.parent.parent;
+my $raku := $*EXECUTABLE.absolute.Str;
+my $cli  := $root.add('bin/reku.raku').absolute.Str;
+
+my $dir = $*TMPDIR.add("reku-ast-cli-{$*PID}");
+$dir.mkdir;
+LEAVE {
+    if $dir.d {
+        sub rm(IO::Path $d) {
+            for $d.dir -> $e { $e.d ?? rm($e) !! $e.unlink }
+            $d.rmdir;
+        }
+        rm($dir);
+    }
+}
+
+my $sample = $dir.add('sample.raku');
+$sample.spurt(q:to/RAKU/, :enc('utf8'));
+my $x = 1 + 2;
+sub foo(Int $a) { say $a }
+RAKU
+my $bad = $dir.add('bad.raku');
+$bad.spurt('sub foo( {' ~ "\n", :enc('utf8'));
+
+sub run-cli(*@args --> Hash) {
+    my $p = run $raku, $cli, |@args, :out, :err;
+    my $out := $p.out.slurp(:close);
+    my $err := $p.err.slurp(:close);
+    %( exitcode => $p.exitcode, out => $out, err => $err );
+}
+
+{
+    my %r = run-cli('ast', 'dump', $sample.Str, '--format=json');
+    is %r<exitcode>, 0, 'ast dump --format=json exit 0';
+    my $j = from-json(%r<out>);
+    is $j<schema>, 'rakuast-json-1', 'CLI JSON schema';
+    ok $j<nodes>.elems > 5, 'CLI JSON nodes 非空';
+    is $j<nodes>[0]<type>, 'RakuAST::CompUnit', 'CLI JSON 根节点 CompUnit';
+    is $j<source><path>, $sample.Str, 'CLI JSON source.path';
+}
+
+{
+    my %r = run-cli('ast', 'dump', $sample.Str, '--format=json', '--compact');
+    is %r<exitcode>, 0, 'ast dump --compact exit 0';
+    is %r<out>.trim.lines.elems, 1, '--compact 输出单行 JSON';
+    my $j = from-json(%r<out>);
+    is $j<schema>, 'rakuast-json-1', '--compact 仍可解析';
+}
+
+{
+    my %r = run-cli('ast', 'dump', $sample.Str, '--format=jsonl');
+    is %r<exitcode>, 0, 'ast dump --format=jsonl exit 0';
+    my @lines = %r<out>.trim.lines;
+    ok @lines.elems >= 3, 'jsonl 多行';
+    is from-json(@lines[0])<record>, 'header', 'jsonl 首行 header';
+    is from-json(@lines[1])<record>, 'node', 'jsonl 第二行 node';
+}
+
+{
+    my %r = run-cli('ast', 'dump', $sample.Str, '--format=tree');
+    is %r<exitcode>, 0, 'ast dump --format=tree exit 0';
+    like %r<out>, /RakuAST\:\:CompUnit/, 'tree 输出含 CompUnit';
+}
+
+{
+    my $outfile = $dir.add('out.json');
+    my %r = run-cli('ast', 'dump', $sample.Str, '--format=json', "--out={$outfile.Str}");
+    is %r<exitcode>, 0, 'ast dump --out exit 0';
+    is %r<out>, '', '--out 时不污染 stdout';
+    ok $outfile.f, '--out 文件已写';
+    my $j = from-json($outfile.slurp(:enc<utf8>));
+    is $j<schema>, 'rakuast-json-1', '--out 文件为合法 schema';
+}
+
+{
+    my %r = run-cli('ast', 'dump', $dir.add('nope.raku').Str, '--format=json');
+    is %r<exitcode>, 2, '缺文件 exit 2';
+    my $j = from-json(%r<out>);
+    nok $j<ok>, '缺文件 JSON ok=false';
+    ok $j<error>.defined, '缺文件 JSON 含 error';
+}
+
+{
+    my %r = run-cli('ast', 'dump', $bad.Str, '--format=json');
+    is %r<exitcode>, 1, '解析失败 exit 1';
+    my $j = from-json(%r<out>);
+    nok $j<ok>, '解析失败 JSON ok=false';
+    like $j<error>, /解析失败/, '解析失败 error 文案';
+}
+
+{
+    my %r = run-cli('ast', 'dump', $sample.Str, '--format=xml');
+    is %r<exitcode>, 2, '未知 format exit 2';
+    like %r<out>, /不支持的/, '未知 format 提示';
+}
+
+{
+    my %r = run-cli('ast', 'foo', $sample.Str);
+    is %r<exitcode>, 2, '未知 ast 子命令 exit 2';
+    like %r<out>, /暂未实现/, '未知 ast 子命令提示';
+}
+
+done-testing;

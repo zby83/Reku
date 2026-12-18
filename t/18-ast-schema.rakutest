@@ -1,0 +1,145 @@
+use Test;
+use lib 'lib';
+use JSON::Fast;
+use Reku::Parse;
+use Reku::AST::Schema;
+use Reku::AST::Serialize;
+
+# v1.7.0 —— rakuast-json-1 schema + Serialize 基础层：
+#   schema 元信息 / 稳定子集字段投影 / unsupported 降级 / range / span /
+#   JSONL / 文本树 / 确定性输出。
+
+my $src = q:to/RAKU/;
+my $x = 1 + 2;
+sub foo(Int $a, Str $b = "hi") {
+    say $a;
+    my $y := $a;
+    $x = $y;
+}
+class Point {
+    has $.x;
+    method sum($n) { $.x + $n }
+}
+for 1..3 -> $i { say $i if $i > 1 }
+say "hello";
+RAKU
+
+my $p = Reku::Parse::parse($src, :name('sample.raku'));
+my %doc = serialize($p);
+my @nodes = @(%doc<nodes>);
+
+is %doc<schema>, 'rakuast-json-1', 'schema 版本为 rakuast-json-1';
+is SCHEMA-VERSION, 'rakuast-json-1', 'SCHEMA-VERSION 常量一致';
+is %doc<compiler><name>, 'rakudo', 'compiler.name';
+like %doc<compiler><version>, /^\d+ \. \d+ $/, 'compiler.version 去掉 v 前缀';
+like %doc<compiler><language_level>, /^\d+ \. \w+ $/, 'compiler.language_level 去掉 v 前缀';
+is %doc<source><path>, 'sample.raku', 'source.path';
+is %doc<source><chars>, $src.chars, 'source.chars 与源文本一致';
+like %doc<source><sha1>, /^ <[0..9a..f]> ** 40 $/, 'source.sha1 为 40 位十六进制';
+is %doc<root>, 0, 'root 为 0';
+ok @nodes.elems > 20, 'nodes 非空';
+is @nodes[0]<id>, 0, '首节点 id=0（先序遍历）';
+is @nodes[0]<type>, 'RakuAST::CompUnit', '根节点为 CompUnit';
+nok @nodes[0]<parent>.defined, '根节点 parent 为 null';
+
+my sub nodes-of-type(Str:D $t) { @nodes.grep({ .<type> eq $t }).List }
+my sub node-where(Str:D $t, &pred) {
+    nodes-of-type($t).first({ pred($_) })
+}
+
+# 稳定节点字段投影
+my $vx = node-where('RakuAST::VarDeclaration::Simple', -> $n {
+    ($n<fields><name> // '') eq '$x'
+});
+ok $vx.defined, '找到 VarDeclaration::Simple $x';
+is $vx<stability>, 'stable', '$x 声明为 stable';
+is $vx<fields><scope>, 'my', 'scope=my';
+is $vx<fields><sigil>, '$', 'sigil=$';
+is $vx<fields><twigil>, '', 'twigil 为空串';
+is $vx<fields><name>, '$x', 'name=$x';
+ok $vx<fields><has-initializer>, 'has-initializer=True';
+
+my @ints = nodes-of-type('RakuAST::IntLiteral');
+is-deeply @ints.map({ .<fields><value> }).List, (1, 2, 1, 3, 1).List,
+    'IntLiteral value 投影（1,2,1,3,1）';
+
+my $str = nodes-of-type('RakuAST::StrLiteral').first;
+is $str<fields><value>, 'hi', 'StrLiteral value';
+is nodes-of-type('RakuAST::ApplyInfix').first<fields><operator>, '+', 'ApplyInfix operator=+';
+is nodes-of-type('RakuAST::Infix').first<fields><operator>, '+', 'Infix operator=+';
+my $assign = nodes-of-type('RakuAST::Assignment').first;
+ok $assign.defined, '找到 Assignment 节点';
+is $assign<fields><operator>, '=', 'Assignment operator=';
+
+my $call = nodes-of-type('RakuAST::Call::Name::WithoutParentheses').first;
+ok $call.defined, '找到 Call::Name::WithoutParentheses';
+is $call<fields><name>, 'say', 'Call fields.name=say';
+is nodes-of-type('RakuAST::Name')[0]<fields><name>, 'foo', 'Name canonicalize=foo';
+is nodes-of-type('RakuAST::Type::Simple')[0]<fields><name>, 'Int', 'Type::Simple name=Int';
+
+my $par = nodes-of-type('RakuAST::Parameter').first({ ($_<fields><type> // '') eq 'Int' });
+ok $par.defined, '找到 Parameter(type=Int)';
+is $par<fields><type>, 'Int', 'Parameter type=Int';
+is $par<fields><has-default>, False, 'Parameter has-default=False';
+my $par-str = nodes-of-type('RakuAST::Parameter').first({ ($_<fields><type> // '') eq 'Str' });
+ok $par-str.defined && $par-str<fields><has-default>, 'Str 参数有默认值';
+
+# range
+my $root-range = @nodes[0]<range>;
+ok $root-range.defined, '根节点有 range';
+is-deeply $root-range<start>, [0, 0], 'range.start=[0,0]';
+is $root-range<from>, 0, 'range.from=0';
+ok $root-range<to> <= $src.chars, 'range.to 不超过源文长度';
+my $block = nodes-of-type('RakuAST::Block').first;
+ok $block.defined, '存在无 origin 的 Block 节点';
+nok $block<range>.defined, '无 origin 节点 range=null';
+
+# unsupported 降级
+my @unsup = @nodes.grep({ .<unsupported> });
+ok @unsup.elems >= 1, '存在 unsupported 节点';
+nok (@unsup[0]<fields>:exists), 'unsupported 节点不输出 fields';
+nok (@unsup[0]<stability>:exists), 'unsupported 节点不输出 stability';
+
+# stability 分级
+is node-stability('RakuAST::CompUnit'), 'stable', 'stability: CompUnit=stable';
+is node-stability('RakuAST::Call::Name::WithoutParentheses'), 'stable', 'stability: Call::Name*=stable';
+is node-stability('RakuAST::Call::Method'), 'stable', 'stability: Call::Method=stable';
+is node-stability('RakuAST::ApplyPostfix'), 'provisional', 'stability: ApplyPostfix=provisional';
+is node-stability('RakuAST::VarDeclaration::Implicit::Doc::Pod'), 'unsupported',
+    'stability: 未知节点=unsupported';
+
+# 确定性
+is dump-json($p, :pretty(False)), dump-json($p, :pretty(False)), '同输入两次 dump-json 字节一致';
+
+# span
+my %doc-span = serialize($p, :span(True));
+my $root-span = %doc-span<nodes>[0];
+ok $root-span<span>.defined, '--span 根节点带 span';
+ok $root-span<span><text>.starts-with('my $x = 1 + 2;'), 'span.text 从源码开头开始';
+ok $root-span<span><truncated>, '超默认 200 字符时 truncated=True';
+my $full-span = span-info($p, %doc<nodes>[0]<range>, :max(10000));
+nok $full-span<truncated>, 'max 足够大时 truncated=False';
+my $short-span = span-info($p, %doc<nodes>[0]<range>, :max(10));
+ok $short-span<truncated>, 'max=10 时 truncated=True';
+is $short-span<text>.chars, 13, '截断后 10 字符 + ...';
+
+# JSONL
+my $jl = dump-jsonl($p);
+my @jl-lines = $jl.trim.lines;
+is @jl-lines.elems, @nodes.elems + 1, 'JSONL 行数 = 1 header + 节点数';
+my $hdr = from-json(@jl-lines[0]);
+is $hdr<record>, 'header', 'JSONL 首行 record=header';
+is $hdr<schema>, 'rakuast-json-1', 'JSONL header schema';
+is $hdr<root>, 0, 'JSONL header root=0';
+my $n1 = from-json(@jl-lines[1]);
+is $n1<record>, 'node', 'JSONL 第二行 record=node';
+is $n1<id>, 0, 'JSONL 第二行 id=0';
+is $n1<type>, 'RakuAST::CompUnit', 'JSONL 第二行 type=CompUnit';
+
+# 文本树
+my $tree = dump-tree($p);
+like $tree, /RakuAST\:\:CompUnit/, 'tree 含 CompUnit';
+like $tree, /RakuAST\:\:VarDeclaration\:\:Simple/, 'tree 含 VarDeclaration::Simple';
+like $tree, /'value=1'/, 'tree 含字段投影';
+
+done-testing;

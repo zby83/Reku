@@ -16,6 +16,17 @@ use Reku::Check;
 use Reku::Suppress;
 use Reku::SourceFiles;
 use Reku::Reach;
+use Reku::AST::Serialize;
+use Reku::AST::Query;
+use Reku::AST::Diff;
+use Reku::AST::Render;
+use Reku::AST::Errors;
+use Reku::AST::Reduce;
+use Reku::AST::Stats;
+use Reku::AST::Shell;
+use Reku::Fix;
+use Reku::Migrate;
+use Reku::Rename;
 
 #| usage 文本。
 sub usage(--> Nil) {
@@ -30,17 +41,44 @@ sub usage(--> Nil) {
       check [目录]        轻量门禁：lint 硬错误 + fmt --check（不通过则退出码 1）
       fmt   [目录]        格式化（--check 只验不改；--staged 只处理暂存区；
                          --lenient 时无法 parse 的文件不阻断退出码）
-      lint  [目录]        四规则静态检查（--staged / --baseline / --write-baseline）
+      lint  [目录]        六规则静态检查（--staged / --baseline / --write-baseline）
+      fix   [目录]        自动修复 lint 诊断（默认 --dry-run；--write 落盘；
+                          --rules=a,b / --safe-only / --unsafe / --diff / --json /
+                          --staged；应用后自动重解析 + 重跑 lint + 幂等复检）
       types [目录]        渐进类型检查（--no-reveal 关闭揭示；--strict /
                           --strict-all / --baseline / --write-baseline；
                           --no-cache 绕过增量缓存，全量重算）
       reach <入口文件> [目录]  静态可达集清单（入口 → use/require 闭包；
                           --mode=eval / --json / --out=FILE；Precache M6 用）
       files [目录]        列出源文件（与 lint/fmt 同一发现口径；--json 机器可读）
+      deps [目录]         项目模块依赖图（modules.deps + reverse_dependencies；--json）
+      ast dump <文件|目录> RakuAST 结构视图导出（rakuast-json-1；--format=json /
+                          jsonl / tree / dot / mermaid / html；--out=FILE；--compact；--span；
+                          --stable-only 只保留全 stable 祖先链；--stats 节点统计）
+      ast query <选择器> <文件|目录>  查询 AST 节点（--json；--limit=N；--with-span）
+      ast shell [文件]    交互/管道 AST REPL（.load/query/node/deparse/tree/.quit）
+      ast stats <文件|目录> [--top=N] [--json]  AST 节点类型/稳定性/缺失 range 统计
+      ast at <文件:行:列>        定位最内层节点（行列 1 基，输出带祖先链）
+      ast show <文件> <id|路径>  按 id 或点分路径查看节点
+      ast compare <a> <b>        结构化对比两文件（忽略 range/空白；有差异退出码 1）
+      ast roundtrip <文件|目录>   .AST → .DEPARSE → .AST 结构往返检查（--forgiving=FILE）
+      ast explain-error <文件>    解析错误上下文诊断（不改变 Rakudo 报错行为）
+      ast reduce <文件>           最小复现 reducer（--kind=parse-error|deparse-fail|roundtrip-fail）
+      migrate <文件|目录>         6.e 迁移配方（--target=6.e；--check 只检查；--write 落盘；
+                                  --safe-only / --unsafe / --rules=a,b / --diff / --json；
+                                  安全自动改写 + report-only 报告，支持目录批量）
+      rename <旧名> <新名> [目录] 保守重命名（Reku::Workspace 索引；文件内词法变量 /
+                                  跨文件导出 sub（our sub ... is export）/ Package::name
+                                  限定调用；--write 落盘，默认 dry-run；--json）
 
     常用选项：
-      --json              机器可读 JSON 输出（lint / fmt / check / files / reach）
+      --json              机器可读 JSON 输出（lint / fmt / check / fix / files / reach）
       --quiet             静默（只看退出码）
+      --rules=a,b         fix 只启用指定规则（默认全部可修复规则）
+      --safe-only         fix 只考虑 safe 规则（排除 review 建议）
+      --unsafe            fix --write 时同时应用 review 级修复
+      --dry-run           fix 只预览不落盘（默认；与 --write 互斥）
+      --diff              fix 文本输出附带 unified diff
       --jobs=N            波次并行数（默认 8）
       --severity=LEVEL    最低显示级别：error / warning / info（默认 info）
       --indent=N          缩进宽度（fmt，默认 4）
@@ -63,7 +101,14 @@ sub parse-args(@args --> Hash) {
             :write-baseline(False), :write(False), :strict(False), :strict-all(False),
             :reveal(True), :lenient(False), :version(False), :no-cache(False),
             :severity('info'), :indent(4), :width(80),
-            :json(False), :mode('eval'), :out(''), :entry('');
+            :json(False), :mode('eval'), :out(''), :entry(''),
+            :format('json'), :compact(False), :span(False),
+            :stats(False), :stable-only(False), :with-span(False),
+            :limit(0), :top(20), :forgiving(''),
+            :kind('parse-error'), :max-seconds(30), :target('6.e'),
+            :rules(''), :safe-only(False), :unsafe(False),
+            :dry-run(False), :diff(False),
+            :ast-sub(''), :ast-args([]);
     my %explicit;    # 显式给过的旗标（配置文件只填没给过的）
     my @pos;
     for @args -> $a {
@@ -75,6 +120,11 @@ sub parse-args(@args --> Hash) {
             when '--baseline'        { %o<baseline> = True; %explicit<baseline> = True }
             when '--write-baseline'  { %o<write-baseline> = True; %explicit<write-baseline> = True }
             when '--write'           { %o<write> = True; %explicit<write> = True }
+            when '--dry-run'         { %o<dry-run> = True; %explicit<dry-run> = True }
+            when '--diff'            { %o<diff> = True; %explicit<diff> = True }
+            when '--safe-only'       { %o<safe-only> = True; %explicit<safe-only> = True }
+            when '--unsafe'          { %o<unsafe> = True; %explicit<unsafe> = True }
+            when /^ '--rules=' (.+) $/ { %o<rules> = ~$0; %explicit<rules> = True }
             when '--strict'          { %o<strict> = True; %explicit<strict> = True }
             when '--strict-all'      { %o<strict-all> = True; %explicit<strict-all> = True }
             when '--no-reveal'       { %o<reveal> = False; %explicit<no-reveal> = True }
@@ -91,6 +141,20 @@ sub parse-args(@args --> Hash) {
             when '--json'            { %o<json> = True; %explicit<json> = True }
             when /^ '--mode=' (.+) $/ { %o<mode> = ~$0; %explicit<mode> = True }
             when /^ '--out=' (.+) $/  { %o<out> = ~$0; %explicit<out> = True }
+            when /^ '--format=' (.+) $/ { %o<format> = ~$0; %explicit<format> = True }
+            when '--compact'         { %o<compact> = True; %explicit<compact> = True }
+            when '--span'            { %o<span> = True; %explicit<span> = True }
+            when '--stats'           { %o<stats> = True; %explicit<stats> = True }
+            when '--stable-only'     { %o<stable-only> = True; %explicit<stable-only> = True }
+            when '--with-span'       { %o<with-span> = True; %explicit<with-span> = True }
+            when /^ '--limit=' (\d+) $/ { %o<limit> = +$0; %explicit<limit> = True }
+            when /^ '--top=' (\d+) $/   { %o<top> = +$0; %explicit<top> = True }
+            when /^ '--context=' (\d+) $/ { %o<context> = +$0; %explicit<context> = True }
+            when /^ '--forgiving=' (.+) $/ { %o<forgiving> = ~$0; %explicit<forgiving> = True }
+            when '--ignore-comments' { %o<ignore-comments> = True; %explicit<ignore-comments> = True }
+            when /^ '--kind=' (.+) $/ { %o<kind> = ~$0; %explicit<kind> = True }
+            when /^ '--max-seconds=' (\d+) $/ { %o<max-seconds> = +$0; %explicit<max-seconds> = True }
+            when /^ '--target=' (.+) $/ { %o<target> = ~$0; %explicit<target> = True }
             when /^ '--root=' (.+) $/ { %o<dir> = ~$0; %explicit<root> = True }
             when '--version' | '-V'  { %o<version> = True }
             when '--help' | '-h'     { %o<help> = True }
@@ -104,6 +168,15 @@ sub parse-args(@args --> Hash) {
     # reach 的位置参数是「入口文件 [目录]」；其它子命令是「[目录]」。
     if %o<subcmd> eq 'reach' {
         %o<entry> = @pos.shift if @pos.elems;
+        %o<dir> = @pos[0] if @pos.elems;
+    }
+    elsif %o<subcmd> eq 'ast' {
+        %o<ast-sub> = @pos.shift if @pos.elems;
+        %o<ast-args> = @pos.List;
+    }
+    elsif %o<subcmd> eq 'rename' {
+        %o<rename-old> = @pos.shift if @pos.elems;
+        %o<rename-new> = @pos.shift if @pos.elems;
         %o<dir> = @pos[0] if @pos.elems;
     }
     else {
@@ -239,6 +312,288 @@ sub cmd-lint(%o --> Int) {
         :staged(%o<staged>), :severity(%o<severity>));
     say to-json($r, :sorted-keys) if $as-json;
     $r<ok> ?? 0 !! 1
+}
+
+#| fix --staged：git 仓库顶层。
+sub fix-git-toplevel(IO::Path:D $dir --> IO::Path) {
+    my $p = try { run('git', '-C', $dir.Str, 'rev-parse', '--show-toplevel',
+                      :out, :err) };
+    die "git 不可用或 {$dir} 不在 git 仓库里（--staged 需要 git）"
+      unless $p.defined && $p ~~ Proc;
+    my $top = $p.out.slurp(:close).trim;
+    die "git rev-parse --show-toplevel 失败：{$p.err.slurp(:close).lines.head // '未知错误'}"
+      unless $p.exitcode == 0 && $top.chars;
+    $top.IO;
+}
+
+#| fix --staged：暂存区里仍存在且属于源文件扩展名的相对路径（相对仓库顶层）。
+sub fix-staged-files(IO::Path:D $dir --> List) {
+    my $p = try { run('git', '-C', $dir.Str, '-c', 'core.quotepath=false',
+                      'diff', '--cached', '--name-only', :out, :err) };
+    die "git 不可用（--staged 需要 git）" unless $p.defined && $p ~~ Proc;
+    die "git diff --cached 失败：{$p.err.slurp(:close).lines.head // '未知错误'}"
+      unless $p.exitcode == 0;
+    my @out;
+    for $p.out.slurp(:close).lines -> $rel {
+        next unless $rel.chars;
+        my $f = $dir.add($rel);
+        @out.push: $rel.subst('\\', '/', :g) if $f.f && Reku::SourceFiles.source-file($f);
+    }
+    @out.sort.List;
+}
+
+#| fix 子命令：诊断（lint）→ 规划 TextEdit → 应用 → 闭环验证（重解析 + 重跑 lint
+#| 对比 + 幂等复检）→ 按 --write 落盘。默认 dry-run；review 规则需 --unsafe。
+sub cmd-fix(%o --> Int) {
+    my Bool $as-json = ?%o<json>;
+    my sub emit-fail(Str:D $msg, Int:D $code --> Int) {
+        if $as-json {
+            say to-json(%( schema => 'rakuast-json-1', ok => False, kind => 'fix',
+                           error => $msg ), :sorted-keys);
+        }
+        else { say $msg; }
+        $code;
+    }
+    my Bool $write = ?%o<write>;
+    return emit-fail('不能同时使用 --write 与 --dry-run', 2) if $write && %o<dry-run>;
+    return emit-fail('不能同时使用 --safe-only 与 --unsafe', 2)
+      if %o<safe-only> && %o<unsafe>;
+
+    my $path = %o<dir>.IO.absolute.IO;
+    return emit-fail("路径不存在：{$path}", 2) unless $path.e;
+    return emit-fail("路径既不是文件也不是目录：{$path}", 2)
+      unless $path.f || $path.d;
+
+    my @fixable = Reku::Fix::fix-rules().map(*<id>).List;
+    my @rules = @fixable;
+    if %o<rules>.chars {
+        my @pick = %o<rules>.split(',').map(*.trim).grep(*.chars).unique.List;
+        return emit-fail('--rules 不能为空', 2) unless @pick.elems;
+        for @pick -> $r {
+            unless $r (elem) @fixable {
+                return emit-fail("未知或不可自动修复的规则：$r（可修复：{@fixable.join(', ')}）", 2);
+            }
+        }
+        @rules = @pick;
+    }
+
+    my Bool $staged = ?%o<staged>;
+    my $fix-root;
+    my @findings;
+    my %abs-of;
+    my Int $files-count = 0;
+    my Str $prep-err = '';
+
+    if $path.f {
+        # 单文件：以所在项目的 lib 上一级为 root（若位于 lib/ 下），否则父目录。
+        $fix-root = ($path.parent.basename eq 'lib' && $path.parent.parent.d)
+            ?? $path.parent.parent !! $path.parent;
+        my $rel-obj = try { $path.relative($fix-root.absolute) };
+        my Str $rel = $rel-obj.defined
+            ?? $rel-obj.Str.subst('\\', '/', :g) !! $path.basename;
+        my $text = try { $path.slurp(:enc<utf8>) };
+        if !$text.defined {
+            $prep-err = "读取失败：{$path}";
+        }
+        else {
+            my $fs = try { Reku::Lint.new.lint-text($text, $rel, :root($fix-root)) };
+            my $ferr = $!;
+            if !$fs.defined {
+                $prep-err = "lint 失败：" ~ ($ferr.defined ?? $ferr.message.Str !! '未知错误');
+            }
+            else {
+                @findings = @($fs);
+                %abs-of{$rel} = $path;
+                $files-count = 1;
+            }
+        }
+    }
+    elsif $staged {
+        my $top = try { fix-git-toplevel($path) };
+        my $gerr = $!;
+        if !$top.defined {
+            $prep-err = $gerr.defined ?? $gerr.message.Str !! 'git 不可用或不支持 --staged';
+        }
+        else {
+            $fix-root = $top;
+            my $lr = try {
+                Reku::Lint.new.lint($path, :quiet(True), :jobs(%o<jobs>),
+                    :staged(True), :severity('info'));
+            };
+            my $lerr = $!;
+            if !$lr.defined {
+                $prep-err = "lint 失败：" ~ ($lerr.defined ?? $lerr.message.Str !! '未知错误');
+            }
+            else {
+                @findings = @($lr<findings>);
+                my @st = try { fix-staged-files($top) } // ();
+                $files-count = @st.elems;
+            }
+        }
+    }
+    else {
+        $fix-root = $path;
+        my $lr = try {
+            Reku::Lint.new.lint($path, :quiet(True), :jobs(%o<jobs>),
+                :severity('info'));
+        };
+        my $lerr = $!;
+        if !$lr.defined {
+            $prep-err = "lint 失败：" ~ ($lerr.defined ?? $lerr.message.Str !! '未知错误');
+        }
+        else {
+            @findings = @($lr<findings>);
+            $files-count = @($lr<files> // 0).Int;
+        }
+    }
+    return emit-fail($prep-err, 2) if $prep-err.chars;
+
+    my Str $root-str = $fix-root.Str;
+    my %by-file;
+    for @findings -> $f {
+        my Str $rel = ($f<file> // '').Str;
+        next unless $rel.chars;
+        %by-file{$rel}.push($f);
+    }
+    my %selected = @rules.map({ $_.Str => True });
+    my @cands = %by-file.keys.sort.List.grep(-> $rel {
+        so @(%by-file{$rel}).grep(-> $f {
+            my Str $r = ($f<rule> // '').Str;
+            ($r eq 'parse-error') || ?(%selected{$r} // False)
+        }).elems;
+    }).List;
+
+    my @results;
+    my Int $changed-files = 0;
+    my Int $edits-count = 0;
+    my Int $suggested-count = 0;
+    my Int $written = 0;
+    my Bool $all-ok = True;
+
+    for @cands -> $rel {
+        my $abs = %abs-of{$rel} // $fix-root.add($rel);
+        my $text = try { $abs.slurp(:enc<utf8>) };
+        if !$text.defined {
+            my Str $msg = "读取失败：{$abs}";
+            @results.push: %(
+                schema => 'rakuast-json-1', ok => False, kind => 'fix',
+                path => $rel, changed => False, after => '',
+                edits => ().List, suggested => ().List, skipped => ().List,
+                diff => '', syntax_ok => False, error => $msg, notes => ().List,
+                verification => %( ok => False, error => $msg ),
+            );
+            $all-ok = False;
+            next;
+        }
+        my $fr = try {
+            Reku::Fix::fix-file($text, @(%by-file{$rel}), :name($rel),
+                :root($root-str), :rules(@rules),
+                :safe-only(%o<safe-only>), :unsafe(%o<unsafe>));
+        };
+        my $ferr = $!;
+        if !$fr.defined {
+            my Str $msg = "fix 失败：" ~ ($ferr.defined ?? $ferr.message.Str !! '未知错误');
+            @results.push: %(
+                schema => 'rakuast-json-1', ok => False, kind => 'fix',
+                path => $rel, changed => False, after => '',
+                edits => ().List, suggested => ().List, skipped => ().List,
+                diff => '', syntax_ok => False, error => $msg, notes => ().List,
+                verification => %( ok => False, error => $msg ),
+            );
+            $all-ok = False;
+            next;
+        }
+
+        my %res = %$fr;
+        my Str $after = %res<after>;
+        my Bool $r-ok = ?%res<ok>;
+        my Bool $r-changed = ?%res<changed>;
+        $changed-files++ if $r-changed;
+        $edits-count += @(%res<edits> // ()).elems;
+        $suggested-count += @(%res<suggested> // ()).elems;
+
+        if $write && $r-changed && $r-ok && %res<syntax_ok> {
+            my $werr;
+            try {
+                $abs.spurt($after, :enc('utf8'));
+                CATCH { default { $werr = .message.Str } }
+            }
+            if $werr.defined {
+                %res<error> = "写入失败：{$werr}";
+                %res<ok> = False;
+                $r-ok = False;
+            }
+            else {
+                $written++;
+            }
+        }
+        $all-ok = False unless $r-ok;
+        %res<after>:delete;
+        @results.push: %res;
+    }
+
+    my Bool $pending = $changed-files > 0;
+    my Int $code = !$all-ok ?? 1 !! $write ?? 0 !! ($pending ?? 1 !! 0);
+
+    if $as-json {
+        my %out = %(
+            schema      => 'rakuast-json-1',
+            ok          => ?$all-ok,
+            kind        => 'fix',
+            dry_run     => ?(!$write),
+            write       => ?$write,
+            unsafe      => ?%o<unsafe>,
+            safe_only   => ?%o<safe-only>,
+            rules       => @rules.List,
+            files       => $files-count,
+            candidates  => @results.elems,
+            changed     => $changed-files,
+            edits       => $edits-count,
+            suggested   => $suggested-count,
+            written     => $written,
+            results     => @results.List,
+        );
+        say to-json(%out, :sorted-keys);
+    }
+    else {
+        if !%o<quiet> {
+            my Str $mode = $write ?? 'write' !! 'dry-run';
+            say "==> reku fix（{$mode}）：扫描 {$files-count} 文件，命中 {@results.elems} 文件；"
+              ~ "可应用 {$edits-count} 处，review 建议 {$suggested-count} 处"
+              ~ ($write ?? "，已写入 {$written} 文件" !! '');
+            for @results -> %r {
+                my Bool $ok = ?(%r<ok> // False);
+                my Int $ne = @(%r<edits> // ()).elems;
+                my Int $ns = @(%r<suggested> // ()).elems;
+                my Str $line = "  " ~ ($ok ?? '✓' !! '✗') ~ " " ~ (%r<path> // '')
+                  ~ ($write ?? " applied={$ne}" !! " edits={$ne}")
+                  ~ " suggested={$ns}";
+                $line ~= " error=" ~ %r<error> if (%r<error> // '').chars;
+                say $line;
+                for @(%r<edits> // ()) -> $e {
+                    my Int $ln = ($e<range><start><line> // 0) + 1;
+                    my Int $ch = ($e<range><start><character> // 0) + 1;
+                    say "    [" ~ ($e<safety> // '') ~ "] " ~ ($e<rule> // '')
+                      ~ " @ $ln:$ch -> `" ~ ($e<replacement> // '') ~ "`";
+                }
+                for @(%r<suggested> // ()) -> $e {
+                    my Int $ln = ($e<range><start><line> // 0) + 1;
+                    my Int $ch = ($e<range><start><character> // 0) + 1;
+                    say "    (suggested/--unsafe) [" ~ ($e<safety> // '') ~ "] "
+                      ~ ($e<rule> // '') ~ " @ $ln:$ch";
+                }
+                if %o<diff> && (%r<diff> // '').chars {
+                    print %r<diff>;
+                }
+            }
+        }
+        elsif %o<diff> {
+            for @results -> %r {
+                print %r<diff> if (%r<diff> // '').chars;
+            }
+        }
+    }
+    $code;
 }
 
 #| files 子命令：源文件枚举（与 lint/fmt 的 Reku::SourceFiles 同一口径）。
@@ -413,6 +768,862 @@ sub cmd-check(%o --> Int) {
     $ok ?? 0 !! 1
 }
 
+#| ast 子命令：RakuAST 结构视图导出/查询/定位/查看（docs/AST-TOOLING-ROADMAP.md）。
+sub cmd-ast(%o --> Int) {
+    my Str $sub = %o<ast-sub>;
+    my @args = @(%o<ast-args> // []);
+    my Bool $as-json = ?%o<json>;
+
+    my sub fail(Str:D $msg, Int:D $code, Bool $force-json = False --> Int) {
+        if $as-json || $force-json {
+            say to-json(%( schema => 'rakuast-json-1', ok => False, error => $msg ), :sorted-keys);
+        }
+        else {
+            say $msg;
+        }
+        $code;
+    }
+
+    my sub load-parsed(Str:D $file --> Any) {
+        my $path = $file.IO;
+        die "文件不存在：$file" unless $path.e && $path.f;
+        my $text = try { $path.slurp(:enc<utf8>) };
+        die "读取失败：$file" unless $text.defined;
+        my $parsed = try { Reku::Parse::parse($text, :name($file)) };
+        die "解析失败：$file\n" ~ ($!.defined ?? $!.message.Str !! '解析失败') unless $parsed.defined;
+        $parsed;
+    }
+
+    my sub range-str($range --> Str:D) {
+        return '-' unless $range.defined;
+        "{$range<start>[0]}:{$range<start>[1]}..{$range<end>[0]}:{$range<end>[1]}";
+    }
+
+    my sub fields-str($fields --> Str:D) {
+        return '' unless $fields ~~ Hash && $fields.elems;
+        $fields.sort({ .key }).map(-> $p { $p.key ~ '=' ~ ($p.value // 'null') }).join(' ');
+    }
+
+    my sub node-brief($n --> Hash:D) {
+        %(
+            id       => $n<id>,
+            type     => $n<type>,
+            path     => $n<path>,
+            range    => $n<range>,
+            fields   => $n<fields> // %(),
+            span     => $n<span>,
+        );
+    }
+
+    unless $sub.chars {
+        return fail('ast 需要子命令：dump / query / at / show', 2);
+    }
+
+    given $sub {
+        when 'dump' {
+            my Str $target = @args[0] // '';
+            return fail('ast dump 需要源文件或目录：reku ast dump <文件|目录> [--format=json|jsonl|tree]', 2)
+              unless $target.chars;
+            my Str $fmt = %o<format>.lc;
+            my Bool $json-err = $fmt eq 'json';
+            unless $fmt eq any <json jsonl tree dot mermaid html> {
+                return fail("不支持的 --format：$fmt（可选 json / jsonl / tree / dot / mermaid / html）", 2);
+            }
+            my $tio = $target.IO;
+            return fail("路径不存在：$target", 2, $json-err) unless $tio.e;
+
+            if %o<stats> {
+                my $st = try { Reku::AST::Stats::ast-stats($target, :top(%o<top>)) };
+                my $serr = $!;
+                return fail("stats 失败：{$serr.message}", 2) if $serr.defined;
+                if %o<json> {
+                    say to-json($st, :sorted-keys);
+                }
+                else {
+                    say "stats {$st<target>}: files={$st<files>} parsed={$st<parsed_files>} failed={$st<failed_files>} nodes={$st<nodes>} chars={$st<chars>}";
+                    say "  stability: stable={$st<by_stability><stable>} provisional={$st<by_stability><provisional>} unsupported={$st<by_stability><unsupported>} no_range={$st<no_range>}";
+                    for @($st<top>) -> $t { say "  {$t<count>}  {$t<type>}" }
+                    for @($st<parse_errors>) -> $e { say "  FAIL {$e<file>}: {$e<error>}" }
+                }
+                return $st<ok> ?? 0 !! 1;
+            }
+
+            if $tio.d {
+                unless $fmt eq any <json jsonl tree> {
+                    return fail("目录 dump 只支持 --format=json|jsonl|tree（当前：$fmt）", 2, $json-err);
+                }
+                my @files = Reku::SourceFiles.new.discover($tio.absolute.IO).List;
+                my Bool $all-ok = True;
+                my Str $batch-out = '';
+                if $fmt eq 'json' {
+                    my @results;
+                    for @files -> $f {
+                        my Str $rel = (($f.relative($tio.absolute) // $f.basename).Str.subst('\\', '/', :g));
+                        my $parsed = try { load-parsed($f.Str) };
+                        my $perr = $!;
+                        if !$parsed.defined {
+                            $all-ok = False;
+                            @results.push: %( file => $rel, ok => False,
+                                error => ($perr.defined ?? $perr.message.Str !! '解析失败') );
+                            next;
+                        }
+                        my $d = Reku::AST::Serialize::serialize($parsed, :span(%o<span>));
+                        $d = Reku::AST::Serialize::stable-only($d) if %o<stable-only>;
+                        @results.push: %( file => $rel, ok => True, doc => $d );
+                    }
+                    my %doc = %(
+                        schema => 'rakuast-json-1', ok => ?$all-ok, kind => 'dump-batch',
+                        target => $tio.absolute.Str, files => @results.List,
+                    );
+                    $batch-out = to-json(%doc, :sorted-keys, :pretty(!%o<compact>));
+                }
+                else {
+                    my @parts;
+                    for @files -> $f {
+                        my Str $rel = (($f.relative($tio.absolute) // $f.basename).Str.subst('\\', '/', :g));
+                        my $parsed = try { load-parsed($f.Str) };
+                        my $perr = $!;
+                        if !$parsed.defined {
+                            $all-ok = False;
+                            my Str $msg = $perr.defined ?? $perr.message.Str !! '解析失败';
+                            if $fmt eq 'jsonl' {
+                                @parts.push: to-json(%( record => 'error', file => $rel, error => $msg ),
+                                    :sorted-keys, :!pretty) ~ "\n";
+                            }
+                            else {
+                                @parts.push: "==> {$rel}: ERROR {$msg}\n";
+                            }
+                            next;
+                        }
+                        my $d = Reku::AST::Serialize::serialize($parsed, :span(%o<span>));
+                        $d = Reku::AST::Serialize::stable-only($d) if %o<stable-only>;
+                        if $fmt eq 'jsonl' {
+                            @parts.push: Reku::AST::Serialize::dump-doc-jsonl($d);
+                        }
+                        else {
+                            @parts.push: "==> {$rel}\n" ~ Reku::AST::Render::render-tree($d) ~ "\n";
+                        }
+                    }
+                    $batch-out = @parts.join('');
+                }
+                if %o<out>.chars {
+                    %o<out>.IO.spurt($batch-out, :enc('utf8'));
+                }
+                else {
+                    print $batch-out;
+                    print "\n" if $fmt eq any <json tree>;
+                }
+                return $all-ok ?? 0 !! 1;
+            }
+
+            my $parsed = try { load-parsed($target) };
+            my $err = $!;
+            unless $parsed.defined {
+                return fail($err.defined ?? $err.message.Str !! '解析失败', 1, $json-err);
+            }
+            my Str $out;
+            if %o<stable-only> {
+                my $d = Reku::AST::Serialize::serialize($parsed, :span(%o<span>));
+                $d = Reku::AST::Serialize::stable-only($d);
+                $out = do given $fmt {
+                    when 'json'    { Reku::AST::Serialize::dump-doc-json($d, :pretty(!%o<compact>)) }
+                    when 'jsonl'   { Reku::AST::Serialize::dump-doc-jsonl($d) }
+                    when 'tree'    { Reku::AST::Render::render-tree($d) }
+                    when 'dot'     { Reku::AST::Render::render-dot($d) }
+                    when 'mermaid' { Reku::AST::Render::render-mermaid($d) }
+                    when 'html'    { Reku::AST::Render::render-html($d, :title($target), :source($parsed.text)) }
+                };
+            }
+            else {
+                $out = do given $fmt {
+                    when 'json'    { Reku::AST::Serialize::dump-json($parsed, :span(%o<span>), :pretty(!%o<compact>)) }
+                    when 'jsonl'   { Reku::AST::Serialize::dump-jsonl($parsed, :span(%o<span>)) }
+                    when 'tree'    { Reku::AST::Serialize::dump-tree($parsed, :span(%o<span>)) }
+                    when 'dot'     { Reku::AST::Render::render-dot(Reku::AST::Serialize::serialize($parsed)) }
+                    when 'mermaid' { Reku::AST::Render::render-mermaid(Reku::AST::Serialize::serialize($parsed)) }
+                    when 'html'    { Reku::AST::Render::render-html(Reku::AST::Serialize::serialize($parsed), :title($target), :source($parsed.text)) }
+                };
+            }
+            if %o<out>.chars {
+                %o<out>.IO.spurt($out, :enc('utf8'));
+            }
+            else {
+                print $out;
+                print "\n" if $fmt eq any <json tree jsonl dot mermaid>;
+            }
+            return 0;
+        }
+        when 'query' {
+            my Str $selector = @args[0] // '';
+            my Str $target = @args[1] // '';
+            return fail('ast query 需要选择器与文件/目录：reku ast query <选择器> <文件|目录>', 2)
+              unless $selector.chars && $target.chars;
+            my $tio = $target.IO;
+            return fail("路径不存在：$target", 2) unless $tio.e;
+            my $qpre = try { Reku::AST::Query::parse-selector($selector) };
+            my $qerr = $!;
+            return fail("selector 错误：{$qerr.message}", 2) if $qerr.defined;
+
+            my Bool $is-dir = $tio.d;
+            my @files = $is-dir
+                ?? Reku::SourceFiles.new.discover($tio.absolute.IO).List
+                !! ($tio,);
+            my @matches;
+            my @errors;
+            my Int $total = 0;
+            for @files -> $f {
+                my Str $fname = $is-dir
+                    ?? (($f.relative($tio.absolute) // $f.basename).Str.subst('\\', '/', :g))
+                    !! $target;
+                my $parsed = try { load-parsed($f.Str) };
+                my $perr = $!;
+                if !$parsed.defined {
+                    @errors.push: %( file => $fname,
+                        error => ($perr.defined ?? $perr.message.Str !! '解析失败') );
+                    next;
+                }
+                my $doc = Reku::AST::Serialize::serialize($parsed, :span(?%o<with-span>));
+                my $res = try { Reku::AST::Query::query($doc, $selector) };
+                for @($res // ()) -> $m {
+                    my %mm = %$m;
+                    %mm<file> = $fname;
+                    @matches.push(%mm);
+                    $total++;
+                }
+            }
+            my Int $lim = %o<limit>.Int;
+            my @limited = ($lim > 0 && @matches.elems > $lim)
+                ?? @matches[0 ..^ $lim].List
+                !! @matches.List;
+            my Bool $ok = @errors.elems == 0;
+            if $as-json {
+                my %out = %(
+                    schema   => 'rakuast-json-1',
+                    ok       => ?$ok,
+                    kind     => 'query',
+                    source   => $target,
+                    selector => $selector,
+                    total    => $total,
+                    count    => @limited.elems,
+                    matches  => @limited.List,
+                    errors   => @errors.List,
+                );
+                %out<files> = @files.elems if $is-dir;
+                %out<limit> = $lim if $lim > 0;
+                say to-json(%out, :sorted-keys);
+            }
+            else {
+                for @limited -> $m {
+                    my Str $fs = fields-str($m<fields>);
+                    my Str $prefix = $is-dir ?? "{$m<file>}:" !! '';
+                    say $prefix ~ "{$m<path>} {$m<type>} " ~ range-str($m<range>)
+                        ~ ($fs.chars ?? " $fs" !! '');
+                }
+                say "count: {@limited.elems}";
+            }
+            return $ok ?? 0 !! 1;
+        }
+        when 'stats' {
+            my Str $target = @args[0] // '';
+            return fail('ast stats 需要文件或目录：reku ast stats <文件|目录> [--top=N] [--json]', 2)
+              unless $target.chars;
+            return fail("路径不存在：$target", 2) unless $target.IO.e;
+            my $st = try { Reku::AST::Stats::ast-stats($target, :top(%o<top>)) };
+            my $serr = $!;
+            return fail("stats 失败：{$serr.message}", 2) if $serr.defined;
+            if $as-json {
+                say to-json($st, :sorted-keys);
+            }
+            else {
+                say "stats {$st<target>}: files={$st<files>} parsed={$st<parsed_files>} failed={$st<failed_files>} nodes={$st<nodes>} chars={$st<chars>}";
+                say "  stability: stable={$st<by_stability><stable>} provisional={$st<by_stability><provisional>} unsupported={$st<by_stability><unsupported>} no_range={$st<no_range>}";
+                for @($st<top>) -> $t { say "  {$t<count>}  {$t<type>}" }
+                for @($st<parse_errors>) -> $e { say "  FAIL {$e<file>}: {$e<error>}" }
+            }
+            return $st<ok> ?? 0 !! 1;
+        }
+        when 'shell' {
+            my Str $file = @args[0] // '';
+            return Reku::AST::Shell::shell-run(:$file);
+        }
+        when 'at' {
+            my Str $loc = @args[0] // '';
+            unless $loc ~~ /^ (.*) ':' (\d+) ':' (\d+) $/ {
+                return fail('ast at 需要 <文件:行:列>（行列从 1 开始）：reku ast at file.raku:1:1', 2);
+            }
+            my Str $file = ~$0;
+            my Int $line = +$1;
+            my Int $col  = +$2;
+            return fail("文件不存在：$file", 2) unless $file.IO.e && $file.IO.f;
+            my $parsed = try { load-parsed($file) };
+            my $perr = $!;
+            return fail($perr.defined ?? $perr.message.Str !! '解析失败', 1) unless $parsed.defined;
+            my $doc = Reku::AST::Serialize::serialize($parsed, :span(True));
+            my $hit = try { Reku::AST::Query::find-at($doc, $line - 1, $col - 1) };
+            my $aterr = $!;
+            return fail("at 查询错误：{$aterr.message}", 2) if $aterr.defined;
+            unless $hit.defined {
+                return fail("位置未命中：$loc（无覆盖该 0 基范围的节点）", 1);
+            }
+            if $as-json {
+                say to-json(%(
+                    schema    => 'rakuast-json-1',
+                    ok        => True,
+                    kind      => 'at',
+                    source    => $file,
+                    line      => $line,
+                    column    => $col,
+                    node      => node-brief($hit<node>),
+                    ancestors => @($hit<ancestors>),
+                ), :sorted-keys);
+            }
+            else {
+                my $n = $hit<node>;
+                say "{$n<path>} {$n<type>} " ~ range-str($n<range>) ~
+                    (fields-str($n<fields>).chars ?? ' ' ~ fields-str($n<fields>) !! '');
+                if ($n<span> // Any).defined {
+                    my $txt = $n<span><text>;
+                    $txt = $txt.subst("\n", '\\n', :g);
+                    say "  text: " ~ $txt;
+                }
+                for @($hit<ancestors>) -> $a {
+                    say "  ^ {$a<path>} {$a<type>} " ~ range-str($a<range>);
+                }
+            }
+            return 0;
+        }
+        when 'show' {
+            my Str $file = @args[0] // '';
+            my Str $target = @args[1] // '';
+            return fail('ast show 需要 <文件> <id|路径>：reku ast show file.raku 12', 2)
+              unless $file.chars && $target.chars;
+            return fail("文件不存在：$file", 2) unless $file.IO.e && $file.IO.f;
+            my $parsed = try { load-parsed($file) };
+            my $perr = $!;
+            return fail($perr.defined ?? $perr.message.Str !! '解析失败', 1) unless $parsed.defined;
+            my $doc = Reku::AST::Serialize::serialize($parsed, :span(True));
+            my $hit = try { Reku::AST::Query::find-node($doc, $target) };
+            my $serr = $!;
+            return fail("show 查询错误：{$serr.message}", 2) if $serr.defined;
+            unless $hit.defined {
+                return fail("找不到节点：$target（用 id 或点分路径如 0.4.5）", 1);
+            }
+            if $as-json {
+                say to-json(%(
+                    schema    => 'rakuast-json-1',
+                    ok        => True,
+                    kind      => 'show',
+                    source    => $file,
+                    node      => node-brief($hit<node>),
+                    ancestors => @($hit<ancestors>),
+                ), :sorted-keys);
+            }
+            else {
+                my $n = $hit<node>;
+                say "{$n<path>} {$n<type>} " ~ range-str($n<range>);
+                my Str $fs = fields-str($n<fields>);
+                say "  fields: $fs" if $fs.chars;
+                if ($n<span> // Any).defined {
+                    my $txt = $n<span><text>;
+                    $txt = $txt.subst("\n", '\\n', :g);
+                    say "  text: " ~ $txt;
+                }
+                for @($hit<ancestors>) -> $a {
+                    say "  ^ {$a<path>} {$a<type>} " ~ range-str($a<range>);
+                }
+            }
+            return 0;
+        }
+        when 'explain-error' {
+            my Str $file = @args[0] // '';
+            return fail('ast explain-error 需要源文件：reku ast explain-error <文件>', 2) unless $file.chars;
+            return fail("文件不存在：$file", 2) unless $file.IO.e && $file.IO.f;
+            my $text = try { $file.IO.slurp(:enc<utf8>) };
+            return fail("读取失败：$file", 2) unless $text.defined;
+            my $res = try { Reku::AST::Errors::explain-error($file, $text) };
+            my $eerr = $!;
+            return fail("explain-error 失败：{$eerr.message}", 2) if $eerr.defined;
+            if $as-json {
+                say to-json($res, :sorted-keys);
+            }
+            elsif $res<parseable> {
+                say "parseable: $file（解析成功，无语法错误）";
+            }
+            else {
+                say "source: $file";
+                say "error: {$res<error>}";
+                say "line: {$res<line>} column: {$res<column>}";
+                for @($res<context>) -> $c {
+                    my Str $mark = $c<current> ?? '>' !! ' ';
+                    say sprintf('  %s %4d | %s', $mark, $c<line>, $c<text>);
+                }
+                if ($res<last_parseable_line> // 0) > 0 {
+                    say "  last parseable prefix: lines 1..{$res<last_parseable_line>}";
+                }
+            }
+            return 0;
+        }
+        when 'reduce' {
+            my Str $file = @args[0] // '';
+            return fail('ast reduce 需要源文件：reku ast reduce <文件> [--kind=parse-error|deparse-fail|roundtrip-fail]', 2)
+              unless $file.chars;
+            return fail("文件不存在：$file", 2) unless $file.IO.e && $file.IO.f;
+            my Str $kind = %o<kind>;
+            unless $kind eq any <parse-error deparse-fail roundtrip-fail> {
+                return fail("未知 --kind：$kind（可选 parse-error / deparse-fail / roundtrip-fail）", 2);
+            }
+            my $text = try { $file.IO.slurp(:enc<utf8>) };
+            return fail("读取失败：$file", 2) unless $text.defined;
+            my $res = try { Reku::AST::Reduce::reduce-source($text, :name($file), :kind($kind), :max-seconds(%o<max-seconds>)) };
+            my $rerr = $!;
+            return fail("reduce 失败：{$rerr.message}", 2) if $rerr.defined;
+            if $as-json {
+                my %out = $res.Hash;
+                %out<schema> = 'rakuast-json-1';
+                %out<kind> = 'reduce';
+                say to-json(%out, :sorted-keys);
+            }
+            elsif $res<ok> {
+                say "reduced: {$res<original_lines>} -> {$res<reduced_lines>} lines, "
+                    ~ "{$res<original_chars>} -> {$res<reduced_chars>} chars, attempts={$res<attempts>}"
+                    ~ ($res<timed_out> ?? ' (timed out)' !! '');
+                print $res<reduced_source>;
+            }
+            else {
+                say $res<error>;
+            }
+            if $res<ok> && %o<out>.chars {
+                %o<out>.IO.spurt($res<reduced_source>, :enc('utf8'));
+            }
+            return $res<ok> ?? 0 !! 1;
+        }
+        when 'compare' {
+            my Str $fa = @args[0] // '';
+            my Str $fb = @args[1] // '';
+            return fail('ast compare 需要两个文件：reku ast compare <a> <b>', 2)
+              unless $fa.chars && $fb.chars;
+            return fail("文件不存在：$fa", 2) unless $fa.IO.e && $fa.IO.f;
+            return fail("文件不存在：$fb", 2) unless $fb.IO.e && $fb.IO.f;
+            my $pa = try { load-parsed($fa) };
+            my $ea = $!;
+            return fail($ea.defined ?? $ea.message.Str !! '解析失败', 1) unless $pa.defined;
+            my $pb = try { load-parsed($fb) };
+            my $eb = $!;
+            return fail($eb.defined ?? $eb.message.Str !! '解析失败', 1) unless $pb.defined;
+            my $da = Reku::AST::Serialize::serialize($pa);
+            my $db = Reku::AST::Serialize::serialize($pb);
+            my $diff = Reku::AST::Diff::diff-docs($da, $db);
+            if $as-json {
+                my %out = $diff.Hash;
+                %out<schema> = 'rakuast-json-1';
+                %out<ok> = True;
+                %out<kind> = 'diff';
+                %out<a> = $fa;
+                %out<b> = $fb;
+                say to-json(%out, :sorted-keys);
+            }
+            else {
+                say $diff<equal> ?? 'equal' !! 'different';
+                for @($diff<changed>) -> $e {
+                    say "  changed {$e<type> // ($e<old_type> // '')} {$e<old_path>} -> {$e<new_path>}"
+                      ~ ($e<change> eq 'fields' ?? " fields {$e<old_fields>.raku} => {$e<new_fields>.raku}" !! " type {$e<old_type>} => {$e<new_type>}");
+                }
+                for @($diff<moved>) -> $e { say "  moved {$e<type>} {$e<old_path>} -> {$e<new_path>}" }
+                for @($diff<removed>) -> $e { say "  removed {$e<type>} {$e<old_path>}" }
+                for @($diff<added>) -> $e { say "  added {$e<type>} {$e<new_path>}" }
+                say "counts: added={$diff<counts><added>} removed={$diff<counts><removed>} changed={$diff<counts><changed>} moved={$diff<counts><moved>}";
+            }
+            return $diff<equal> ?? 0 !! 1;
+        }
+        when 'roundtrip' {
+            my Str $target = @args[0] // '';
+            return fail('ast roundtrip 需要文件或目录：reku ast roundtrip <文件|目录>', 2)
+              unless $target.chars;
+            my $tio = $target.IO;
+            return fail("路径不存在：$target", 2) unless $tio.e;
+            my @forgive;
+            if %o<forgiving>.chars {
+                my $ff = %o<forgiving>.IO;
+                return fail("forgiving 文件不存在：{%o<forgiving>}", 2) unless $ff.e && $ff.f;
+                for $ff.lines -> $line {
+                    my Str $x = $line.trim;
+                    next unless $x.chars && !$x.starts-with('#');
+                    @forgive.push($x.subst('\\', '/', :g));
+                }
+            }
+            my sub is-forgiven(Str:D $fname --> Bool:D) {
+                return False unless @forgive.elems;
+                my Str $n = $fname.subst('\\', '/', :g);
+                for @forgive -> $pat {
+                    return True if $n eq $pat || $n.ends-with('/' ~ $pat);
+                }
+                False;
+            }
+            my @files;
+            if $tio.d {
+                @files = Reku::SourceFiles.new.discover($tio.absolute.IO);
+            }
+            else {
+                @files = ($tio,);
+            }
+            my @results;
+            my Int $ok-n = 0;
+            my Int $known-n = 0;
+            for @files -> $f {
+                my Str $fname = $f.Str;
+                my $parsed = try { load-parsed($fname) };
+                my $perr = $!;
+                if !$parsed.defined {
+                    my Bool $kf = is-forgiven($fname);
+                    my %r = %( source => $fname, ok => False, stage => 'parse',
+                               error => ($perr.defined ?? $perr.message.Str !! '解析失败') );
+                    %r<known_fail> = True if $kf;
+                    @results.push: %r;
+                    $known-n++ if $kf;
+                    next;
+                }
+                my $rt = Reku::AST::Diff::roundtrip-source($parsed);
+                my Bool $kf = $rt<ok> ?? False !! is-forgiven($fname);
+                my %r = %(
+                    source => $fname,
+                    ok     => $rt<ok>,
+                    stage  => $rt<stage>,
+                    counts => $rt<counts> // %(),
+                    error  => $rt<error>,
+                );
+                %r<known_fail> = True if $kf;
+                @results.push: %r;
+                if $rt<ok> { $ok-n++ }
+                elsif $kf { $known-n++ }
+            }
+            my Int $failed = @results.elems - $ok-n - $known-n;
+            my %out = %(
+                schema          => 'rakuast-json-1',
+                ok              => $failed == 0,
+                kind            => 'roundtrip',
+                target          => $target,
+                files           => @results.elems,
+                ok_count        => $ok-n,
+                failed_count    => $failed,
+                known_fail_count => $known-n,
+                results         => @results.List,
+            );
+            %out<forgiving> = %o<forgiving> if @forgive.elems;
+            if $as-json {
+                say to-json(%out, :sorted-keys);
+            }
+            else {
+                say "roundtrip: {%out<ok_count>}/{%out<files>} ok, {$failed} failed"
+                  ~ ($known-n ?? ", {$known-n} known-fail" !! '');
+                for @results -> $r {
+                    unless $r<ok> {
+                        my Str $tag = ($r<known_fail> // False) ?? 'KNOWN-FAIL' !! 'FAIL';
+                        say "  {$tag} {$r<source>} [{$r<stage>}] {$r<error> // ($r<counts>.raku)}";
+                    }
+                }
+            }
+            return %out<ok> ?? 0 !! 1;
+        }
+        default {
+            return fail("ast 子命令暂未实现：$sub（当前支持 dump / query / shell / stats / at / show / compare / roundtrip / explain-error / reduce）", 2);
+        }
+    }
+}
+
+#| migrate 子命令：6.e 迁移配方（文件或目录批量；safe 自动应用 / review 需 --unsafe /
+#| report-only 仅报告；--check 只检查 / --write 落盘 / 默认预览）。
+sub cmd-migrate(%o --> Int) {
+    my Bool $as-json = ?%o<json>;
+    my sub emit-fail(Str:D $msg, Int:D $code --> Int) {
+        if $as-json {
+            say to-json(%( schema => 'rakuast-json-1', ok => False, kind => 'migrate',
+                           error => $msg ), :sorted-keys);
+        }
+        else { say $msg; }
+        $code;
+    }
+    my Str $target = (%o<target> // '6.e').Str;
+    return emit-fail("不支持的 target：$target（当前支持 6.e）", 2)
+      unless $target eq '6.e';
+    return emit-fail('不能同时使用 --check 与 --write', 2)
+      if %o<check> && %o<write>;
+    return emit-fail('不能同时使用 --safe-only 与 --unsafe', 2)
+      if %o<safe-only> && %o<unsafe>;
+
+    my @all-ids = Reku::Migrate::recipes().map(*<id>).List;
+    my @pick;
+    if %o<rules>.chars {
+        @pick = %o<rules>.split(',').map(*.trim).grep(*.chars).unique.List;
+        return emit-fail('--rules 不能为空', 2) unless @pick.elems;
+        for @pick -> $r {
+            unless $r (elem) @all-ids {
+                return emit-fail("未知 recipe：$r（可用：{@all-ids.join(', ')}）", 2);
+            }
+        }
+    }
+    my Str $rules-str = @pick.elems ?? @pick.join(',') !! '';
+
+    my Str $raw-path = %o<dir>;
+    my $path = $raw-path.IO.absolute.IO;
+    return emit-fail("路径不存在：{$raw-path}", 2) unless $path.e;
+    return emit-fail("路径既不是文件也不是目录：{$raw-path}", 2)
+      unless $path.f || $path.d;
+    my Bool $is-single = $path.f;
+    my @files = $is-single
+        ?? ($path,)
+        !! Reku::SourceFiles.new.discover($path).List;
+
+    # 解析源码里的 use 本地模块需要项目 lib 在 @INC 可见。
+    my $project-root = $is-single
+        ?? (($path.parent.basename eq 'lib' && $path.parent.parent.d)
+            ?? $path.parent.parent !! $path.parent)
+        !! $path;
+    my $lib = $project-root.add('lib');
+    if $lib.d {
+        CompUnit::RepositoryRegistry.use-repository(
+            CompUnit::Repository::FileSystem.new(:prefix($lib.absolute.Str)));
+    }
+
+    my @results;
+    my Int $changed-files = 0;
+    my Int $written = 0;
+    my Int $findings-total = 0;
+    my Int $applied-total = 0;
+    my Int $suggested-total = 0;
+    my Int $report-total = 0;
+    my Int $failed-files = 0;
+    my Bool $all-ok = True;
+
+    for @files -> $f {
+        my Str $rel = $is-single
+            ?? $raw-path
+            !! (($f.relative($path.absolute) // $f.basename).Str.subst('\\', '/', :g));
+        my $text = try { $f.slurp(:enc<utf8>) };
+        my $rerr = $!;
+        if !$text.defined {
+            my Str $msg = "读取失败：{$rel}";
+            @results.push: %(
+                schema => 'rakuast-json-1', ok => False, kind => 'migrate',
+                target => $target, source => $rel, stage => 'read', error => $msg,
+                findings => ().List, count => 0, applied => 0, skipped => ().List,
+                suggested => ().List, report_only => ().List,
+                changed => False, diff => '', syntax_ok => False,
+            );
+            $failed-files++;
+            $all-ok = False;
+            next;
+        }
+        my $res = try {
+            Reku::Migrate::migrate-source($text, :name($rel), :$target,
+                :rules($rules-str), :safe-only(%o<safe-only>), :unsafe(%o<unsafe>));
+        };
+        my $merr = $!;
+        if !$res.defined {
+            my Str $msg = "migrate 失败：" ~ ($merr.defined ?? $merr.message.Str !! '未知错误');
+            @results.push: %(
+                schema => 'rakuast-json-1', ok => False, kind => 'migrate',
+                target => $target, source => $rel, stage => 'internal', error => $msg,
+                findings => ().List, count => 0, applied => 0, skipped => ().List,
+                suggested => ().List, report_only => ().List,
+                changed => False, diff => '', syntax_ok => False,
+            );
+            $failed-files++;
+            $all-ok = False;
+            next;
+        }
+        my %rr = %$res;
+        my Bool $r-ok = ?(%rr<ok> // False);
+        my Bool $changed = ?(%rr<changed> // False);
+        $findings-total += @(%rr<findings> // ()).elems;
+        $applied-total += (%rr<applied> // 0).Int;
+        $suggested-total += @(%rr<suggested> // ()).elems;
+        $report-total += @(%rr<report_only> // ()).elems;
+        $changed-files++ if $changed;
+
+        if %o<write> && $changed && $r-ok {
+            my $werr;
+            try {
+                $f.spurt(%rr<after>, :enc('utf8'));
+                CATCH { default { $werr = .message.Str } }
+            }
+            if $werr.defined {
+                %rr<error> = "写入失败：{$werr}";
+                %rr<ok> = False;
+                $r-ok = False;
+            }
+            else {
+                $written++;
+            }
+        }
+        $failed-files++ unless $r-ok;
+        $all-ok = False unless $r-ok;
+        %rr<after>:delete;
+        @results.push: %rr;
+    }
+
+    my Int $code = do {
+        if %o<check> {
+            ($findings-total > 0 || !$all-ok) ?? 1 !! 0;
+        }
+        elsif %o<write> {
+            $all-ok ?? 0 !! 1;
+        }
+        else {
+            $all-ok ?? 0 !! 1;
+        }
+    };
+
+    if $as-json {
+        my @flat;
+        for @results -> %r {
+            for @(%r<findings> // ()) -> $f {
+                my %x = %$f;
+                %x<file> //= %r<source>;
+                @flat.push(%x);
+            }
+        }
+        my %out = %(
+            schema        => 'rakuast-json-1',
+            ok            => ?$all-ok,
+            kind          => 'migrate',
+            target        => $target,
+            files         => @results.elems,
+            count         => $findings-total,
+            changed       => ?($changed-files > 0),
+            changed_files => $changed-files,
+            written       => $written,
+            applied       => $applied-total,
+            suggested     => $suggested-total,
+            report_only   => $report-total,
+            failed_files  => $failed-files,
+            rules         => (@pick.elems ?? @pick.List !! @all-ids.List),
+            results       => @results.List,
+            findings      => @flat.List,
+        );
+        if $is-single {
+            %out<source> = $raw-path;
+            if @results.elems == 1 {
+                if @results[0]<error>.defined {
+                    %out<error> = @results[0]<error>;
+                }
+                if (@results[0]<stage>:exists) {
+                    %out<stage> = @results[0]<stage>;
+                }
+            }
+        }
+        say to-json(%out, :sorted-keys);
+    }
+    else {
+        if !%o<quiet> {
+            my Str $mode = %o<check> ?? 'check' !! %o<write> ?? 'write' !! 'preview';
+            say "==> reku migrate ({$target} / {$mode})：扫描 {@results.elems} 文件；"
+              ~ "findings {$findings-total}（applied {$applied-total}, suggested {$suggested-total}, "
+              ~ "report-only {$report-total}）"
+              ~ (%o<write> ?? "；已写入 {$written} 文件" !! '');
+            for @results -> %r {
+                unless %r<ok> {
+                    say "  ✗ " ~ (%r<source> // '') ~ ": " ~ (%r<error> // '失败');
+                }
+                for @(%r<findings> // ()) -> $f {
+                    my Str $loc = (%r<source> // '');
+                    $loc ~= ':' ~ $f<line> if ($f<line> // 0).Int > 0;
+                    $loc ~= ':' ~ $f<col> if ($f<line> // 0).Int > 0 && ($f<col> // 0).Int > 0;
+                    say "  [" ~ ($f<safety> // '') ~ "] " ~ ($f<recipe> // '')
+                      ~ " $loc  " ~ ($f<message> // '');
+                }
+                if (%r<changed> && ((%o<diff> || !%o<check>) && (%r<diff> // '').chars)) {
+                    print %r<diff>;
+                }
+            }
+        }
+        elsif %o<diff> {
+            for @results -> %r {
+                print %r<diff> if (%r<diff> // '').chars;
+            }
+        }
+    }
+    $code;
+}
+
+#| rename 子命令：保守符号重命名（默认 dry-run；--write 落盘）。
+sub cmd-rename(%o --> Int) {
+    my Str $old = %o<rename-old> // '';
+    my Str $new = %o<rename-new> // '';
+    my Str $root = %o<dir> // '.';
+    my Bool $as-json = ?%o<json>;
+    unless $old.chars && $new.chars {
+        my $err = 'rename 需要旧名与新名：reku rename <旧名> <新名> [目录] [--write] [--json]';
+        if $as-json { say to-json(%( schema => 'rakuast-json-1', ok => False, error => $err ), :sorted-keys) }
+        else { say $err }
+        return 2;
+    }
+    my $res = try { Reku::Rename::rename-workspace($root, $old, $new) };
+    my $err = $!;
+    if $err.defined {
+        if $as-json { say to-json(%( schema => 'rakuast-json-1', ok => False, error => $err.message.Str ), :sorted-keys) }
+        else { say "rename 失败：{$err.message}" }
+        return 2;
+    }
+    unless $res<ok> {
+        if $as-json { say to-json($res, :sorted-keys) }
+        else { say "rename 失败：{$res<error> // '未知错误'}" }
+        return 1;
+    }
+    my Int $written = 0;
+    if %o<write> && $res<changed> {
+        for @($res<files>) -> $f {
+            next unless $f<syntax_ok>;
+            $f<file>.IO.spurt($f<after>, :enc('utf8'));
+            $written++;
+        }
+    }
+    if $as-json {
+        my %out = $res.Hash;
+        %out<written> = $written;
+        say to-json(%out, :sorted-keys);
+    }
+    else {
+        say "rename $old -> $new ({$res<symbol_kind>}): {$res<edits>.elems} edits in {$res<files>.elems} files"
+            ~ (%o<write> ?? "，已写入 $written 个文件" !! '（dry-run）');
+        for @($res<files>) -> $f {
+            print $f<diff> if ($f<diff> // '').chars;
+        }
+    }
+    return 0;
+}
+
+#| deps 子命令：项目模块依赖图（供 Precache P3 等消费）。
+sub cmd-deps(%o --> Int) {
+    my $root = %o<dir>.IO.absolute.IO;
+    if !$root.e || !$root.d {
+        if %o<json> {
+            say to-json(%( schema => 'reku-deps-1', ok => False, error => "目录不存在：$root" ), :sorted-keys);
+        }
+        else { say "目录不存在：$root"; }
+        return 2;
+    }
+    my $r = try { Reku::Reach::deps-graph($root, :jobs(%o<jobs>)) };
+    my $err = $!;
+    if $err.defined {
+        if %o<json> {
+            say to-json(%( schema => 'reku-deps-1', ok => False, error => $err.message.Str ), :sorted-keys);
+        }
+        else { say "deps 失败：{$err.message}"; }
+        return 2;
+    }
+    if %o<json> {
+        say to-json(%$r, :sorted-keys);
+    }
+    else {
+        my %mods = %(%$r<modules>);
+        say "deps: {$r<root>} modules={%mods.elems} confidence={$r<confidence>}";
+        for %mods.keys.sort -> $m {
+            say "  {$m} -> " ~ @(%mods{$m}<deps> // ()).join(', ');
+        }
+    }
+    0;
+}
+
 #| reach 子命令：静态可达集清单（Precache M6 消费的 JSON）。
 sub cmd-reach(%o --> Int) {
     my $root = %o<dir>.IO.absolute.IO;
@@ -484,10 +1695,15 @@ apply-config(%o);
 my $code = do given %o<subcmd> {
     when 'fmt'   { cmd-fmt(%o) }
     when 'lint'  { cmd-lint(%o) }
+    when 'fix'   { cmd-fix(%o) }
     when 'types' { cmd-types(%o) }
     when 'check' { cmd-check(%o) }
     when 'reach' { cmd-reach(%o) }
+    when 'deps'  { cmd-deps(%o) }
     when 'files' { cmd-files(%o) }
+    when 'ast'   { cmd-ast(%o) }
+    when 'migrate' { cmd-migrate(%o) }
+    when 'rename' { cmd-rename(%o) }
     default { say "未知子命令：%o<subcmd>"; usage(); 2 }
 };
 exit $code;

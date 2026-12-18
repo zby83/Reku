@@ -1,0 +1,141 @@
+use Test;
+use lib 'lib';
+use JSON::Fast;
+use Reku::Parse;
+use Reku::AST::Serialize;
+use Reku::AST::Diff;
+
+# v1.8.0 —— AST Diff / Roundtrip：字段变化、增删、移动、往返与 CLI。
+
+my $src-a = q:to/RAKU/;
+my $x = 1 + 2;
+my $y = $x * 3;
+say $y;
+RAKU
+my $src-b = q:to/RAKU/;
+my $x = 1 + 5;
+my $y = $x * 3;
+say $y;
+RAKU
+my $pa = Reku::Parse::parse($src-a, :name('a.raku'));
+my $pb = Reku::Parse::parse($src-b, :name('b.raku'));
+my $da = serialize($pa);
+my $db = serialize($pb);
+
+my $same = diff-docs($da, serialize($pa));
+ok $same<equal>, '同源 diff equal=true';
+is $same<counts><changed>, 0, '同源 changed=0';
+is $same<counts><added>, 0, '同源 added=0';
+is $same<counts><removed>, 0, '同源 removed=0';
+
+my $d = diff-docs($da, $db);
+nok $d<equal>, '2→5 diff equal=false';
+is $d<counts><changed>, 1, '仅 1 个 changed';
+is $d<counts><added>, 0, 'added=0';
+is $d<counts><removed>, 0, 'removed=0';
+my $ch = $d<changed>[0];
+is $ch<type>, 'RakuAST::IntLiteral', 'changed 节点为 IntLiteral';
+is $ch<change>, 'fields', 'change=fields';
+is $ch<old_fields><value>, 2, 'old value=2';
+is $ch<new_fields><value>, 5, 'new value=5';
+
+# 增删整语句
+{
+    my $src-c = "my \$x = 1 + 2;\nmy \$y = \$x * 3;\nsay \$y;\nsay 99;\n";
+    my $pc = Reku::Parse::parse($src-c, :name('c.raku'));
+    my $dc = serialize($pc);
+    my $diff = diff-docs($dc, $da);   # c 比 a 多 say 99;（以 c 为旧、a 为新 -> removed）
+    nok $diff<equal>, '增删 diff 非 equal';
+    ok $diff<counts><removed> >= 1, '多出的语句被标记 removed';
+    ok $diff<removed>.elems >= 1, 'removed 记录存在';
+}
+
+# 反向对比：a 比 c 少语句 → added
+{
+    my $src-c = "my \$x = 1 + 2;\nmy \$y = \$x * 3;\nsay \$y;\nsay 99;\n";
+    my $dc = serialize(Reku::Parse::parse($src-c, :name('c.raku')));
+    my $diff = diff-docs($da, $dc);
+    ok $diff<counts><added> >= 1, '少语句→多出的在 new 中标记 added';
+}
+
+# 空白/注释变化不影响结构 diff（range 不参与比较）
+{
+    my $s3 = "my \$x = 1 + 2;\n# comment\nmy \$y = \$x * 3;\nsay \$y;\n";
+    my $p3 = Reku::Parse::parse($s3, :name('a3.raku'));
+    my $d3 = diff-docs($da, serialize($p3));
+    ok $d3<equal>, '插入注释/空行不改变结构 diff';
+}
+
+# 往返
+my $rt = roundtrip-source($pa);
+ok $rt<ok>, 'roundtrip a ok';
+is $rt<stage>, 'ok', 'roundtrip stage=ok';
+ok $rt<deparsed>.chars > 0, 'roundtrip 有 deparsed 文本';
+ok equal-docs($da, $da), 'equal-docs 真';
+nok equal-docs($da, $db), 'equal-docs 假';
+
+# CLI
+my $dir = $*TMPDIR.add("reku-ast-dr-{$*PID}");
+$dir.mkdir;
+LEAVE {
+    if $dir.d {
+        sub rm(IO::Path $d) {
+            for $d.dir -> $e { if $e.d { rm($e) } else { try $e.unlink } }
+            try $d.rmdir;
+        }
+        rm($dir);
+    }
+}
+my $fa = $dir.add('a.raku');
+my $fb = $dir.add('b.raku');
+$fa.spurt($src-a, :enc('utf8'));
+$fb.spurt($src-b, :enc('utf8'));
+
+my $raku := $*EXECUTABLE.absolute.Str;
+my $cli := $*PROGRAM.IO.parent.parent.add('bin/reku.raku').absolute.Str;
+sub run-cli(*@args --> Hash) {
+    my $p = run $raku, $cli, |@args, :out, :err;
+    %( exitcode => $p.exitcode, out => $p.out.slurp(:close), err => $p.err.slurp(:close) );
+}
+
+{
+    my %r = run-cli('ast', 'compare', $fa.Str, $fb.Str, '--json');
+    is %r<exitcode>, 1, 'CLI compare 有差异 exit 1';
+    my $j = from-json(%r<out>);
+    ok $j<ok>, 'compare JSON ok';
+    is $j<kind>, 'diff', 'compare JSON kind';
+    nok $j<equal>, 'compare JSON equal=false';
+    is $j<counts><changed>, 1, 'compare JSON changed=1';
+}
+
+{
+    my %r = run-cli('ast', 'compare', $fa.Str, $fa.Str);
+    is %r<exitcode>, 0, 'CLI compare 相同 exit 0';
+    like %r<out>, /^ 'equal'/, 'compare 文本 equal';
+}
+
+{
+    my %r = run-cli('ast', 'compare', $fa.Str, $fb.Str);
+    is %r<exitcode>, 1, 'CLI compare 文本差异 exit 1';
+    like %r<out>, /changed/, 'compare 文本含 changed';
+}
+
+{
+    my %r = run-cli('ast', 'roundtrip', $fa.Str, '--json');
+    is %r<exitcode>, 0, 'CLI roundtrip --json exit 0';
+    my $j = from-json(%r<out>);
+    ok $j<ok>, 'CLI roundtrip ok';
+    is $j<kind>, 'roundtrip', 'CLI roundtrip kind';
+    is $j<files>, 1, 'CLI roundtrip files=1';
+    is $j<ok_count>, 1, 'CLI roundtrip ok_count=1';
+}
+
+{
+    my %r = run-cli('ast', 'roundtrip', $dir.Str, '--json');
+    is %r<exitcode>, 0, 'CLI roundtrip 目录 exit 0';
+    my $j = from-json(%r<out>);
+    is $j<files>, 2, 'CLI roundtrip 目录 files=2';
+    is $j<ok_count>, 2, 'CLI roundtrip 目录 ok_count=2';
+}
+
+done-testing;
