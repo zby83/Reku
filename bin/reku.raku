@@ -149,6 +149,7 @@ sub usage(--> Nil) {
       --dry-run           fix 只预览不落盘（默认；与 --write 互斥）
       --diff              fix 文本输出附带 unified diff
       --jobs=N            波次并行数（默认 8）
+      --paths=a,b         限定路径/文件集（相对项目目录，逗号分隔；支持 files/lint/fmt/types/check/fix）
       --severity=LEVEL    最低显示级别：error / warning / info（默认 info）
       --indent=N          缩进宽度（fmt，默认 4）
       --width=N           行宽（fmt，默认 80）
@@ -170,7 +171,7 @@ sub parse-args(@args --> Hash) {
             :check(False), :staged(False), :baseline(False),
             :write-baseline(False), :write(False), :strict(False), :strict-all(False),
             :reveal(True), :lenient(False), :version(False), :no-cache(False),
-            :cache-dir(''),
+            :cache-dir(''), :paths(''),
             :severity('info'), :indent(4), :width(80),
             :json(False), :mode('eval'), :out(''), :entry(''),
             :format('json'), :compact(False), :span(False),
@@ -201,6 +202,7 @@ sub parse-args(@args --> Hash) {
             when '--no-reveal'       { %o<reveal> = False; %explicit<no-reveal> = True }
             when '--no-cache'        { %o<no-cache> = True; %explicit<no-cache> = True }
             when /^ '--cache-dir=' (.+) $/ { %o<cache-dir> = ~$0; %explicit<cache-dir> = True }
+            when /^ '--paths=' (.+) $/ { %o<paths> = ~$0; %explicit<paths> = True }
             when '--lenient'         { %o<lenient> = True; %explicit<lenient> = True }
             when /^ '--severity=' (.+) $/ {
                 die "未知 --severity：$0（可选 error / warning / info）"
@@ -312,6 +314,40 @@ sub apply-config(%o --> Nil) {
     }
 }
 
+#| 路径比较用归一化：反斜杠→正斜杠、去尾斜杠；Windows 大小写不敏感。
+sub norm-fs-path(Str $s --> Str) {
+    my Str $t := $s.subst('\\', '/', :g).subst(/ '/'+ $/, '');
+    $*DISTRO.is-win ?? $t.lc !! $t;
+}
+
+#| 解析 --paths=a,b 为项目根内的绝对文件/目录列表（不存在/越界/非源文件直接报错，
+#| 避免拼错路径时静默 0 文件造成假绿）。
+sub resolve-include-paths(%o, IO::Path:D $root --> List) {
+    my Str $raw = (%o<paths> // '').Str.trim;
+    return () unless $raw.chars;
+    my $root-abs = $root.absolute.IO;
+    my Str $root-n := norm-fs-path($root-abs.Str);
+    my @out;
+    for $raw.split(',').map(*.trim).grep(*.chars) -> $entry {
+        my $io = $entry.IO;
+        my $raw-abs = ($io.is-absolute ?? $io.absolute.IO !! $root-abs.add($io).absolute.IO);
+        die "路径不存在：{$entry}" unless $raw-abs.e;
+        my $abs = try { $raw-abs.resolve } // $raw-abs;
+        my Str $n = norm-fs-path($abs.Str);
+        die "路径不在项目目录内：{$entry}" unless $n eq $root-n || $n.starts-with($root-n ~ '/');
+        if $abs.f && !Reku::SourceFiles.source-file($abs) {
+            die "不是 Reku 源文件：{$entry}";
+        }
+        @out.push: $abs;
+    }
+    @out.unique.sort(*.Str).List;
+}
+
+sub include-path-labels(@include-paths, IO::Path $root --> List) {
+    return () unless @include-paths.elems;
+    @include-paths.map(-> $p { $p.relative($root.absolute.IO).Str.subst('\\', '/', :g) }).List;
+}
+
 #| 静音 $*ERR 跑 &body（types 解析告警不污染 stdout）。
 sub silently(&body) {
     my $*ERR = open($*SPEC.devnull, :w);
@@ -324,8 +360,12 @@ sub silently(&body) {
 sub cmd-fmt(%o --> Int) {
     my $fmt = Reku::Fmt.new;
     my Bool $as-json = ?%o<json>;
+    my $root-abs = %o<dir>.IO.absolute.IO;
+    my @inc = resolve-include-paths(%o, $root-abs);
+    my @path-labels = include-path-labels(@inc, $root-abs);
     my $r = $fmt.fmt(%o<dir>.IO, :quiet(%o<quiet> || $as-json), :jobs(%o<jobs>),
-                     :staged(%o<staged>), :indent(%o<indent>), :width(%o<width>));
+                     :staged(%o<staged>), :indent(%o<indent>), :width(%o<width>),
+                     :include-paths(@inc));
     my &emit = -> Int $code {
         if $as-json {
             my %out = %(
@@ -341,6 +381,7 @@ sub cmd-fmt(%o --> Int) {
                    error     => $x<error>.defined ?? $x<error>.Str !! Nil )
             }).List,
             );
+            %out<paths> = @path-labels.List if @path-labels.elems;
             say to-json(contract-json(%out), :sorted-keys);
         }
         $code
@@ -395,14 +436,19 @@ sub cmd-fmt(%o --> Int) {
 sub cmd-lint(%o --> Int) {
     my $linter = Reku::Lint.new;
     my Bool $as-json = ?%o<json>;
+    my $root-abs = %o<dir>.IO.absolute.IO;
+    my @inc = resolve-include-paths(%o, $root-abs);
+    my @path-labels = include-path-labels(@inc, $root-abs);
     my $r = $linter.lint(
         %o<dir>.IO, :quiet(%o<quiet> || $as-json), :jobs(%o<jobs>),
         :baseline(%o<baseline>), :write-baseline(%o<write-baseline>),
-        :staged(%o<staged>), :severity(%o<severity>));
+        :staged(%o<staged>), :severity(%o<severity>),
+        :include-paths(@inc));
     if $as-json {
         my %out = $r.Hash;
         %out<schema> = 'reku-lint-1';
         %out<kind> = 'lint';
+        %out<paths> = @path-labels.List if @path-labels.elems;
         say to-json(contract-json(%out), :sorted-keys);
     }
     $r<ok> ?? 0 !! 1
@@ -457,6 +503,16 @@ sub cmd-fix(%o --> Int) {
     return emit-fail("路径不存在：{$path}", 2) unless $path.e;
     return emit-fail("路径既不是文件也不是目录：{$path}", 2)
       unless $path.f || $path.d;
+
+    my @inc;
+    if (%o<paths> // '').Str.trim.chars {
+        return emit-fail('fix --paths 需要目录目标（单文件模式直接传文件路径即可）', 2) if $path.f;
+        return emit-fail('fix --paths 不支持与 --staged 同用', 2) if %o<staged>;
+        my $inc-res := try { resolve-include-paths(%o, $path) };
+        my $inc-err = $!;
+        return emit-fail($inc-err.message.Str, 2) if $inc-err.defined;
+        @inc = @($inc-res);
+    }
 
     my @fixable = Reku::Fix::fix-rules().map(*<id>).List;
     my @rules = @fixable;
@@ -529,7 +585,7 @@ sub cmd-fix(%o --> Int) {
         $fix-root = $path;
         my $lr = try {
             Reku::Lint.new.lint($path, :quiet(True), :jobs(%o<jobs>),
-                :severity('info'));
+                :severity('info'), :include-paths(@inc));
         };
         my $lerr = $!;
         if !$lr.defined {
@@ -703,11 +759,16 @@ sub cmd-files(%o --> Int) {
         }
         return 2;
     }
+    my @inc = resolve-include-paths(%o, $root);
+    my @path-labels = include-path-labels(@inc, $root);
     my @files = Reku::SourceFiles.new.discover($root);
+    @files = Reku::SourceFiles.new.filter-paths(@files.List, @inc) if @inc.elems;
     my @rel = @files.map(-> $f { $f.relative($root).Str.subst('\\', '/', :g) }).sort.List;
     if %o<json> {
-        say to-json(contract-json(%( schema => 'reku-files-1', kind => 'files',
-            ok => True, root => $root.Str, count => +@rel, files => @rel )), :sorted-keys);
+        my %out = %( schema => 'reku-files-1', kind => 'files',
+            ok => True, root => $root.Str, count => +@rel, files => @rel );
+        %out<paths> = @path-labels.List if @path-labels.elems;
+        say to-json(contract-json(%out), :sorted-keys);
     }
     else {
         .say for @rel;
@@ -734,7 +795,19 @@ sub cmd-types(%o --> Int) {
         }
         die "目录不存在：$root";
     }
+    my @inc = resolve-include-paths(%o, $root);
+    my @path-labels = include-path-labels(@inc, $root);
+    if @inc.elems && %o<write-baseline> {
+        my Str $msg := '--paths 与 --write-baseline 不能同用：只按子集写基线会丢掉其余文件。';
+        if $as-json {
+            say to-json(contract-json(%( schema => 'reku-types-1', kind => 'types',
+                ok => False, error => $msg )), :sorted-keys);
+            return 2;
+        }
+        die $msg;
+    }
     my @files = Reku::SourceFiles.discover($root);
+    @files = Reku::SourceFiles.new.filter-paths(@files.List, @inc) if @inc.elems;
     my $bl-path = $root.add($BL-FILE);
 
     # 基线加载（对照模式）
@@ -839,14 +912,16 @@ sub cmd-types(%o --> Int) {
     }
 
     if $as-json {
-        say to-json(contract-json(%(
+        my %out = %(
             schema => 'reku-types-1', kind => 'types', ok => ?$all-ok,
             root => $root.Str, level => $level.Str, files => @files.elems,
             parsed => ($scan<parsed> // 0).Int, cached => ($scan<cached> // 0).Int,
             failed => ($scan<failed> // 0).Int, skipped => ($scan<skipped> // 0).Int,
             cache_path => ($scan<cache_path> // ''),
             count => $count, diagnostics => @diag-rows.List,
-        )), :sorted-keys);
+        );
+        %out<paths> = @path-labels.List if @path-labels.elems;
+        say to-json(contract-json(%out), :sorted-keys);
     }
     elsif !%o<quiet> {
         say "==> reku types：{$root}（{$scan<parsed>} 重算 / {$scan<cached>} 缓存命中 / "
@@ -871,13 +946,18 @@ sub baseline-json(%by-file --> Str:D) {
 
 #| check 子命令：lint 硬错误 + fmt --check（轻量门禁）。
 sub cmd-check(%o --> Int) {
+    my $root-abs = %o<dir>.IO.absolute.IO;
+    my @inc = resolve-include-paths(%o, $root-abs);
+    my @path-labels = include-path-labels(@inc, $root-abs);
     my $linter = Reku::Lint.new;
     my $lr = $linter.lint(%o<dir>.IO, :quiet(True), :jobs(%o<jobs>),
-                          :staged(%o<staged>), :severity(%o<severity>));
+                          :staged(%o<staged>), :severity(%o<severity>),
+                          :include-paths(@inc));
     my $hard-lint = so @($lr<findings>).grep({ .<rule> eq 'parse-error' }).elems;
     my $fmt = Reku::Fmt.new;
     my $fr = $fmt.fmt(%o<dir>.IO, :quiet(True),
-                      :jobs(%o<jobs>), :staged(%o<staged>));
+                      :jobs(%o<jobs>), :staged(%o<staged>),
+                      :include-paths(@inc));
     my Int $changed = @($fr<results>).grep({ .<changed> && !.<error>.defined }).elems;
     my @fmt-errors = @($fr<results>).grep({ .<error>.defined });
     my $ok = !$hard-lint && !@fmt-errors.elems && !$changed;
@@ -895,6 +975,7 @@ sub cmd-check(%o --> Int) {
             %( path => $e<path>.absolute.Str, error => $e<error>.Str )
         }).List ),
         );
+        %out<paths> = @path-labels.List if @path-labels.elems;
         say to-json(contract-json(%out), :sorted-keys);
     }
     elsif !%o<quiet> {
@@ -2019,6 +2100,11 @@ if %o<version> || %o<subcmd> eq 'version' {
 }
 unless %o<subcmd>.chars {
     usage();
+    exit 2;
+}
+if (%o<paths> // '').Str.trim.chars
+   && !(%o<subcmd> (elem) <files lint fmt types check fix>) {
+    say "子命令 %o<subcmd> 不支持 --paths（支持 files / lint / fmt / types / check / fix）";
     exit 2;
 }
 apply-config(%o);

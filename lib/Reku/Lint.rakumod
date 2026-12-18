@@ -667,7 +667,8 @@ my sub split-baseline(@findings, %counts --> Hash) {
 # ---------------------------------------------------------------------------
 method lint(IO::Path $root, Bool :$quiet = False, Int :$jobs = 8,
             Bool :$baseline = False, Bool :$write-baseline = False,
-            Bool :$staged = False, Str :$severity = 'info' --> Hash) {
+            Bool :$staged = False, Str :$severity = 'info',
+            :@include-paths = () --> Hash) {
     my $dir = ($root // '.').IO.absolute.IO;
     die "目录不存在：{$dir}" unless $dir.e && $dir.d;
     die "未知 --severity：{$severity}（可选 error / warning / info）"
@@ -675,6 +676,8 @@ method lint(IO::Path $root, Bool :$quiet = False, Int :$jobs = 8,
     die "--staged 与 --write-baseline 不能同用：只按暂存文件写基线，\n"
       ~ "  会把其余存量从基线里丢掉（重录基线请去掉 --staged）。"
       if $staged && $write-baseline;
+    die "--paths 与 --write-baseline 不能同用：只按子集写基线会丢掉其余文件。"
+      if @include-paths.elems && $write-baseline;
     $jobs = 8 unless $jobs > 0;          # 防御：batch(0) 会崩（调用方传错时兜底）
 
     # 局部副本：命名参数不可变（可选参数也不许 is rw），staged 模式要按仓库根
@@ -690,6 +693,8 @@ method lint(IO::Path $root, Bool :$quiet = False, Int :$jobs = 8,
     else {
         @files = discover($dir);
     }
+    @files = Reku::SourceFiles.filter-paths(@files.List, @include-paths)
+        if @include-paths.elems;
     # 子进程 -I：Reku 自己的 lib（开发态）+ 项目 lib（被解析文件的 use X
     # 能静态解析；否则干净 CI 环境里项目模块未安装会 parse-error）。
     my $proj-lib := $dir.absolute.IO.add('lib');

@@ -1,5 +1,15 @@
 # Changes
 
+## 1.22.0 - 2026-12-18
+
+- **`--paths=a,b` 限定路径/文件集（Datum/CI 契约补录）**
+  - `Reku::SourceFiles.filter-paths(@files, @include-paths)`：按绝对文件/目录过滤源文件（Windows 大小写不敏感、路径归一化）
+  - `Reku::Lint::lint(:@include-paths)` 与 `Reku::Fmt::fmt(:@include-paths)`：发现/暂存文件后按过滤器收敛；`lint --paths` 与 `--write-baseline` 互斥（避免子集基线丢存量）
+  - CLI：`files` / `lint` / `fmt` / `types` / `check` / `fix` 支持 `--paths=a,b`（相对目标目录，可给文件或目录；不存在、越出项目目录、非源文件直接报错；不支持的子命令明确 exit 2）；`--json` 结果附加 `paths` 标签（`reku-files-1`/`reku-lint-1`/`reku-fmt-1`/`reku-types-1`/`reku-check-1`）
+  - `types` / `check` / `fix`：路径过滤后 `files` / `parsed` / `cached` / `fmt_changed` / `hard_lint` 只统计子集；`types --paths --write-baseline` 拒绝（exit 2，JSON 带 `ok=false` 与 error）；`fix --paths` 仅目录非 staged（单文件目标或 `--staged` 同用 exit 2）
+  - 版本同步：META6.json / README / Changes / roadmap → 1.22.0
+  - 测试：新增 `t/32-paths.rakutest`（96 断言），覆盖 files/lint/types/fmt/check/fix 的单文件/目录/多路径/全量对照、越界/不存在/非源文件/不支持子命令/write-baseline 拒绝；全套 33 个测试文件通过
+
 ## 1.21.0 - 2026-12-18
 
 - **`reku types` 增量缓存隔离目录（Datum 契约补录）**

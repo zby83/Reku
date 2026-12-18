@@ -1,0 +1,227 @@
+use Test;
+use lib 'lib';
+use JSON::Fast;
+
+# v1.22.0: --paths 限定路径/文件集（files / lint / fmt / types / check / fix）。
+
+my $tmp = $*TMPDIR.add("reku-paths-{$*PID}-" ~ now.floor);
+$tmp.mkdir(:parents);
+END {
+    if $tmp.d {
+        sub rm(IO::Path $d) {
+            for $d.dir -> $e { if $e.d { rm($e) } else { try $e.unlink } }
+            try $d.rmdir;
+        }
+        rm($tmp);
+    }
+}
+
+my $proj = $tmp.add('proj');
+$proj.add('lib').mkdir(:parents);
+$proj.add('lib/Good.rakumod',).spurt(q:to/RAKU/, :enc('utf8'));
+unit module Good;
+our sub x() is export { 1 }
+RAKU
+$proj.add('lib/Bad.rakumod').spurt(q:to/RAKU/, :enc('utf8'));
+unit module Bad;
+use JSON::Fast;
+our sub y() {
+    my Int $n = 'oops';
+    $n;
+}
+RAKU
+$proj.add('lib/Unformatted.rakumod').spurt(q:to/RAKU/, :enc('utf8'));
+unit module Unformatted;
+our sub z( ) {
+  return  1;
+}
+RAKU
+$tmp.add('outside.raku').spurt("say 'outside';\n", :enc('utf8'));
+
+my $meta := from-json($*PROGRAM.IO.parent.parent.add('META6.json').slurp(:enc('utf8')));
+my Str $meta-version := $meta<version>.Str;
+my Str $raku := $*EXECUTABLE.absolute.Str;
+my Str $cli := $*PROGRAM.IO.parent.parent.add('bin/reku.raku').absolute.Str;
+sub run-cli(*@args --> Hash) {
+    my $p = run $raku, $cli, |@args, :out, :err;
+    %( exitcode => $p.exitcode, out => $p.out.slurp(:close), err => $p.err.slurp(:close) );
+}
+sub check-envelope($j, Str:D $schema, Str:D $label) {
+    is $j<schema>, $schema, "{$label}: schema={$schema}";
+    is $j<schema_version>, 1, "{$label}: schema_version=1";
+    is $j<tool><name>, 'Reku', "{$label}: tool.name=Reku";
+    is $j<tool><version>, $meta-version, "{$label}: tool.version=META6";
+}
+
+# ---------- files ----------
+{
+    my %r = run-cli('files', $proj.Str, '--paths=lib/Good.rakumod', '--json');
+    is %r<exitcode>, 0, 'files --paths 单文件 exit 0';
+    my $j = from-json(%r<out>);
+    check-envelope($j, 'reku-files-1', 'files 单文件');
+    is $j<count>, 1, 'files --paths 单文件 count=1';
+    is-deeply $j<files>.List, ('lib/Good.rakumod',), 'files --paths 单文件 files';
+    is-deeply $j<paths>.List, ('lib/Good.rakumod',), 'files --paths 标签';
+}
+{
+    my %r = run-cli('files', $proj.Str, '--paths=lib', '--json');
+    is %r<exitcode>, 0, 'files --paths 目录 exit 0';
+    my $j = from-json(%r<out>);
+    is $j<count>, 3, 'files --paths 目录 count=3';
+    ok $j<files>.first({ $_ eq 'lib/Bad.rakumod' }).defined, 'files --paths 目录含 Bad';
+    is-deeply $j<paths>.List, ('lib',), 'files --paths 目录标签';
+}
+
+# ---------- lint ----------
+{
+    my %r = run-cli('lint', $proj.Str, '--paths=lib/Good.rakumod', '--json');
+    is %r<exitcode>, 0, 'lint --paths 单文件 exit 0';
+    my $j = from-json(%r<out>);
+    check-envelope($j, 'reku-lint-1', 'lint 单文件');
+    ok $j<ok>, 'lint --paths 单文件 ok=true';
+    is @($j<findings>).elems, 0, 'lint --paths 单文件 findings=0';
+    is $j<files>, 1, 'lint --paths 单文件 files=1';
+    is-deeply $j<paths>.List, ('lib/Good.rakumod',), 'lint --paths 标签';
+}
+{
+    my %r = run-cli('lint', $proj.Str, '--json');
+    isnt %r<exitcode>, 0, 'lint 全量仍有 findings（exit != 0）';
+    my $j = from-json(%r<out>);
+    nok $j<ok>, 'lint 全量 ok=false';
+    ok @($j<findings>).elems >= 1, 'lint 全量 findings>=1';
+    is $j<files>, 3, 'lint 全量 files=3';
+}
+{
+    my %r = run-cli('lint', $proj.Str, '--paths=lib/Good.rakumod,lib/Bad.rakumod', '--json');
+    isnt %r<exitcode>, 0, 'lint --paths 多路径含 Bad exit != 0';
+    my $j = from-json(%r<out>);
+    is $j<files>, 2, 'lint --paths 多路径 files=2';
+    ok @($j<findings>).elems >= 1, 'lint --paths 多路径 findings>=1';
+}
+
+# ---------- types ----------
+{
+    my %r = run-cli('types', $proj.Str, '--no-cache', '--paths=lib/Good.rakumod', '--json');
+    is %r<exitcode>, 0, 'types --paths 单文件 exit 0';
+    my $j = from-json(%r<out>);
+    check-envelope($j, 'reku-types-1', 'types 单文件');
+    ok $j<ok>, 'types --paths 单文件 ok=true';
+    is $j<files>, 1, 'types --paths 单文件 files=1';
+    is $j<count>, 0, 'types --paths 单文件 count=0';
+    is-deeply $j<paths>.List, ('lib/Good.rakumod',), 'types --paths 标签';
+}
+{
+    my %r = run-cli('types', $proj.Str, '--no-cache', '--json');
+    isnt %r<exitcode>, 0, 'types 全量仍有阻断诊断（exit != 0）';
+    my $j = from-json(%r<out>);
+    nok $j<ok>, 'types 全量 ok=false';
+    ok $j<count> >= 1, 'types 全量 count>=1';
+}
+
+# ---------- fmt ----------
+{
+    my %r = run-cli('fmt', $proj.Str, '--check', '--paths=lib/Good.rakumod', '--json');
+    is %r<exitcode>, 0, 'fmt --check --paths 已格式化文件 exit 0';
+    my $j = from-json(%r<out>);
+    check-envelope($j, 'reku-fmt-1', 'fmt 单文件');
+    ok $j<ok>, 'fmt --paths 单文件 ok=true';
+    is $j<files>, 1, 'fmt --paths 单文件 files=1';
+    is $j<changed>, 0, 'fmt --paths 单文件 changed=0';
+    is @($j<results>).elems, 1, 'fmt --paths 单文件 results=1';
+    ok @($j<results>)[0]<path>.ends-with('Good.rakumod'), 'fmt --paths 只处理 Good';
+    is-deeply $j<paths>.List, ('lib/Good.rakumod',), 'fmt --paths 标签';
+}
+{
+    my %r = run-cli('fmt', $proj.Str, '--check', '--json');
+    is %r<exitcode>, 1, 'fmt --check 全量有未格式化文件 exit 1';
+    my $j = from-json(%r<out>);
+    ok $j<changed> >= 1, 'fmt 全量 changed>=1';
+    ok $j<files> >= 3, 'fmt 全量 files>=3';
+}
+{
+    my %r = run-cli('fmt', $proj.Str, '--check', '--paths=lib/Unformatted.rakumod', '--json');
+    is %r<exitcode>, 1, 'fmt --check --paths 未格式化文件 exit 1';
+    my $j = from-json(%r<out>);
+    is $j<files>, 1, 'fmt --paths Unformatted files=1';
+    is $j<changed>, 1, 'fmt --paths Unformatted changed=1';
+}
+
+# ---------- check ----------
+{
+    my %r = run-cli('check', $proj.Str, '--paths=lib/Good.rakumod', '--json');
+    is %r<exitcode>, 0, 'check --paths 干净子集 exit 0';
+    my $j = from-json(%r<out>);
+    check-envelope($j, 'reku-check-1', 'check 子集');
+    ok $j<ok>, 'check --paths ok=true';
+    is $j<hard_lint>, 0, 'check --paths hard_lint=0';
+    is $j<fmt_changed>, 0, 'check --paths fmt_changed=0';
+    ok $j<lint><files> == 1, 'check --paths lint 只用 1 文件';
+    ok $j<fmt><files> == 1, 'check --paths fmt 只用 1 文件';
+    is-deeply $j<paths>.List, ('lib/Good.rakumod',), 'check --paths 标签';
+}
+{
+    my %r = run-cli('check', $proj.Str, '--json');
+    is %r<exitcode>, 1, 'check 全量 exit 1';
+    my $j = from-json(%r<out>);
+    nok $j<ok>, 'check 全量 ok=false';
+}
+
+# ---------- fix ----------
+{
+    my %r = run-cli('fix', $proj.Str, '--paths=lib/Bad.rakumod', '--json');
+    ok (%r<exitcode> == 0 || %r<exitcode> == 1), 'fix --paths exit 0/1（dry-run 有候选为 1）';
+    my $j = from-json(%r<out>);
+    is $j<kind>, 'fix', 'fix --paths kind=fix';
+    is $j<files>, 1, 'fix --paths files=1';
+    ok $j<results> ~~ List, 'fix --paths results 为列表';
+    ok $j<results>.first({ (.<path> // '').ends-with('Bad.rakumod') }).defined, 'fix --paths 只含 Bad';
+}
+{
+    my %r = run-cli('fix', $proj.add('lib/Good.rakumod',).Str, '--paths=lib/Good.rakumod', '--json');
+    is %r<exitcode>, 2, 'fix --paths 单文件目标 exit 2';
+    my $j = from-json(%r<out>);
+    nok $j<ok>, 'fix --paths 单文件 ok=false';
+    ok $j<error>.contains('--paths'), 'fix --paths 单文件 error 提示';
+}
+{
+    my %r = run-cli('fix', $proj.Str, '--staged', '--paths=lib/Bad.rakumod', '--json');
+    is %r<exitcode>, 2, 'fix --paths 与 --staged 同用 exit 2';
+    my $j = from-json(%r<out>);
+    ok $j<error>.contains('--staged'), 'fix --paths --staged error 提示';
+}
+
+# ---------- 错误路径 / 边界 ----------
+{
+    my %r = run-cli('files', $proj.Str, '--paths=lib/Nope.rakumod', '--json');
+    isnt %r<exitcode>, 0, '--paths 不存在路径非零退出';
+    ok %r<err>.contains('路径不存在'), '--paths 不存在提示';
+}
+{
+    my %r = run-cli('files', $proj.Str, '--paths=../outside.raku', '--json');
+    isnt %r<exitcode>, 0, '--paths 越界路径非零退出';
+    ok %r<err>.contains('不在项目目录内'), '--paths 越界提示';
+}
+{
+    my %r = run-cli('files', $proj.Str, '--paths=meta.raku', '--json');
+    # 不存在的非源文件先报不存在；另建一个存在的非源文件测扩展名
+    isnt %r<exitcode>, 0, '--paths 不存在非源文件非零退出';
+    $proj.add('notes.txt').spurt("hi\n", :enc('utf8'));
+    my %r2 = run-cli('files', $proj.Str, '--paths=notes.txt', '--json');
+    isnt %r2<exitcode>, 0, '--paths 非源文件非零退出';
+    ok %r2<err>.contains('不是 Reku 源文件'), '--paths 非源文件提示';
+}
+{
+    my %r = run-cli('deps', $proj.Str, '--paths=lib', '--json');
+    is %r<exitcode>, 2, '不支持 --paths 的子命令 exit 2';
+    ok %r<out>.contains('不支持 --paths'), '不支持 --paths 的子命令提示';
+}
+{
+    my %r = run-cli('types', $proj.Str, '--write-baseline', '--paths=lib/Good.rakumod', '--json');
+    is %r<exitcode>, 2, 'types --paths --write-baseline exit 2';
+    my $j = from-json(%r<out>);
+    check-envelope($j, 'reku-types-1', 'types write-baseline 拒绝');
+    nok $j<ok>, 'types --paths --write-baseline ok=false';
+    ok $j<error>.contains('--write-baseline'), 'types --paths --write-baseline error 提示';
+}
+
+done-testing;

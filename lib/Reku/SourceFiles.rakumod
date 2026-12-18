@@ -17,6 +17,11 @@ use Reku::Distribution;   # 扩展名唯一出处（原先靠加载链隐式可�
 
 my @SOURCE-EXTS = (|Reku::Distribution.module-extensions, |<.raku .rakutest .t>);
 
+sub norm-path(Str $s) {
+    my $t := $s.subst('\\', '/', :g).subst(/ '/'+ $/, '');
+    $*DISTRO.is-win ?? $t.lc !! $t;
+}
+
 method source-file(IO::Path:D $e --> Bool) {
     so @SOURCE-EXTS.first({ $e.basename.ends-with($_) })
 }
@@ -39,4 +44,21 @@ method discover(IO::Path:D $dir --> List) {
         @out.push: $e if self.source-file($e);
     }
     @out.sort(*.absolute.Str).List
+}
+
+#| 按 --paths 过滤：@include-paths 是绝对文件/目录路径；文件自身或位于目录下则保留。
+method filter-paths(List:D $files, @include-paths --> List) {
+    return @($files).List unless @include-paths.elems;
+    my @norm = @include-paths.map({ norm-path($_.Str) }).List;
+    my @out;
+    for @($files) -> $f {
+        my Str $fn := norm-path($f.absolute.Str);
+        for @norm -> $p {
+            if $fn eq $p || $fn.starts-with($p ~ '/') {
+                @out.push($f);
+                last;
+            }
+        }
+    }
+    @out.sort(*.absolute.Str).List;
 }

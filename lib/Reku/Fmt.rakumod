@@ -227,7 +227,7 @@ my sub staged-files(IO::Path:D $dir --> List) {
 
 method fmt(FmtTarget $path, Bool :$quiet = False, Int :$jobs = 8,
            Int :$indent = 4, Int :$width = 80,
-           Bool :$staged = False --> Hash) {
+           Bool :$staged = False, :@include-paths = () --> Hash) {
     my @files;
     my IO::Path $root;
     if $path ~~ Positional {
@@ -261,6 +261,8 @@ method fmt(FmtTarget $path, Bool :$quiet = False, Int :$jobs = 8,
             }
         }
     }
+    @files = Reku::SourceFiles.filter-paths(@files.List, @include-paths)
+        if @include-paths.elems;
     $jobs = 8 unless $jobs > 0;          # 防御：batch(0) 会崩
     # 子进程 -I：Reku 自己的 lib（开发态）+ 项目 lib（被解析文件的 use X
     # 能静态解析；否则干净 CI 环境里项目模块未安装会 parse-error）。
