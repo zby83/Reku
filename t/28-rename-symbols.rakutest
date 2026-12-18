@@ -1,0 +1,294 @@
+use Test;
+use lib 'lib';
+use JSON::Fast;
+use Reku::Rename;
+
+# v1.18.0 —— Reku::Rename 扩展：class / role / method / submethod / 属性 + rename --at。
+
+my $dir = $*TMPDIR.add("reku-rename-sym-{$*PID}-" ~ now.floor);
+$dir.mkdir(:parents);
+END {
+    if $dir.d {
+        sub rm(IO::Path $d) {
+            for $d.dir -> $e { if $e.d { rm($e) } else { try $e.unlink } }
+            try $d.rmdir;
+        }
+        rm($dir);
+    }
+}
+
+sub write-src(IO::Path $base, Str:D $rel, Str:D $code --> IO::Path) {
+    my $f = $base.add($rel);
+    my $par = $f.parent;
+    $par.mkdir(:parents) unless $par.d;
+    $f.spurt($code, :enc('utf8'));
+    $f;
+}
+
+my $proj = $dir.add('proj');
+$proj.mkdir;
+write-src($proj, 'lib/Shop.rakumod', q:to/RAKU/);
+unit module Shop;
+class Account {
+    has Str $.name;
+    has Int $!balance = 0;
+    method deposit($n) { $!balance += $n }
+    method unique-op() { $!name }
+    method rename-account($new) { $!name = $new }
+}
+role Greeter {
+    method hello(--> Str) { 'hello' }
+}
+class VIP does Greeter {
+    method greet(--> Str) { 'vip ' ~ self.hello }
+    method greet2(--> Str) { self.hello }
+}
+RAKU
+my $main = write-src($proj, 'main.raku', q:to/RAKU/);
+use Shop;
+my $a = Shop::Account.new(name => 'bob');
+my $b = Shop::Account.new(:name('alice'));
+my $v = Shop::VIP.new;
+say $a.name;
+say $b.name;
+say $a.unique-op;
+say $a.rename-account('x');
+say $a.deposit(5);
+say $v.hello;
+say $v.greet;
+say $v.greet2;
+RAKU
+
+sub after-of(%r, Str:D $rel --> Str:D) {
+    my $f = @(%r<files> // ()).first({ (.<rel> // '') eq $rel });
+    $f.defined ?? ($f<after> // '').Str !! '';
+}
+
+# ---------- 1) class 重命名（声明 + 限定类型引用） ----------
+{
+    my %r = rename-workspace($proj.Str, 'Shop::Account', 'Customer');
+    ok %r<ok>, 'class rename ok';
+    is %r<kind>, 'rename', 'class kind=rename';
+    is %r<symbol_kind>, 'class', 'symbol_kind=class';
+    is %r<edits>.elems, 3, 'class edits=3（声明+main 两处限定类型引用）';
+    is %r<edits>.grep({ .<kind> eq 'declaration' }).elems, 1, 'class 1 个 declaration';
+    is %r<edits>.grep({ .<kind> eq 'type-ref' }).elems, 2, 'class 2 个 type-ref';
+    my Str $shop = after-of(%r, 'lib/Shop.rakumod');
+    my Str $m = after-of(%r, 'main.raku');
+    ok $shop.contains('class Customer {'), 'class 声明改名';
+    ok $m.contains("Shop::Customer.new(name => 'bob')"), 'main 限定类型引用 1 改名';
+    ok $m.contains("Shop::Customer.new(:name('alice'))"), 'main 限定类型引用 2 改名';
+    nok $m.contains('Shop::Account'), '旧限定名消失';
+    ok $main.slurp.contains('Shop::Account'), 'dry-run 不改文件';
+}
+
+# ---------- 2) role 重命名（声明 + does） ----------
+{
+    my %r = rename-workspace($proj.Str, 'Greeter', 'Welcomer');
+    ok %r<ok>, 'role rename ok';
+    is %r<symbol_kind>, 'role', 'symbol_kind=role';
+    is %r<edits>.elems, 2, 'role edits=2（声明+does 引用）';
+    my Str $shop = after-of(%r, 'lib/Shop.rakumod');
+    ok $shop.contains('role Welcomer {'), 'role 声明改名';
+    ok $shop.contains('class VIP does Welcomer {'), 'does 类型引用改名';
+}
+
+# ---------- 3) method 重命名（唯一方法名） ----------
+{
+    my %r = rename-workspace($proj.Str, 'rename-account', 'change-name');
+    ok %r<ok>, 'method rename ok';
+    is %r<symbol_kind>, 'method', 'symbol_kind=method';
+    is %r<edits>.elems, 2, 'method edits=2（声明+调用）';
+    my Str $shop = after-of(%r, 'lib/Shop.rakumod');
+    my Str $m = after-of(%r, 'main.raku');
+    ok $shop.contains('method change-name($new)'), 'method 声明改名';
+    ok $m.contains("\$a.change-name('x')"), 'method 调用改名';
+    ok $m.contains('$a.unique-op'), '其他方法调用不受影响';
+}
+{
+    my %r = rename-workspace($proj.Str, 'hello', 'hi');
+    ok %r<ok>, 'role method hello rename ok';
+    is %r<symbol_kind>, 'method', 'hello symbol_kind=method';
+    is %r<edits>.elems, 4, 'hello edits=4（声明+2 self 调用+1 外部调用）';
+    my Str $shop = after-of(%r, 'lib/Shop.rakumod');
+    my Str $m = after-of(%r, 'main.raku');
+    ok $shop.contains('method hi(--> Str)'), 'hello 声明改名';
+    ok $shop.contains("'vip ' ~ self.hi"), 'self.hello 调用 1 改名';
+    ok $shop.contains('{ self.hi }'), 'self.hello 调用 2 改名';
+    ok $m.contains('say $v.hi;'), '外部 $v.hello 调用改名';
+}
+
+# ---------- 4) 属性重命名（声明 + 内部 $! 引用 + 公开访问器 + named-arg） ----------
+{
+    my %r = rename-workspace($proj.Str, '$.name', '$.label');
+    ok %r<ok>, 'public attr rename ok';
+    is %r<symbol_kind>, 'attribute', 'symbol_kind=attribute';
+    is %r<edits>.elems, 7, 'public attr edits=7（声明+2 内部+2 .name 调用+2 named-arg）';
+    my Str $shop = after-of(%r, 'lib/Shop.rakumod');
+    my Str $m = after-of(%r, 'main.raku');
+    ok $shop.contains('has Str $.label;'), '属性声明改名';
+    ok $shop.contains('method unique-op() { $!label }'), '内部 $!name 引用保留 twigil 并改名';
+    ok !$shop.contains('$!name'), '内部旧 $!name 消失';
+    ok $m.contains("\$a.label"), '外部 .name 访问器调用改名';
+    ok $m.contains("\$b.label"), '外部第二个 .name 调用改名';
+    ok $m.contains("label => 'bob'"), 'FatArrow named-arg 改名';
+    ok $m.contains(":label('alice')"), 'ColonPair named-arg 改名';
+    nok $m.contains('name =>'), '旧 FatArrow key 消失';
+    nok $m.contains(':name('), '旧 ColonPair key 消失';
+}
+{
+    my %r = rename-workspace($proj.Str, '$!balance', '$!total');
+    ok %r<ok>, 'private attr rename ok';
+    is %r<symbol_kind>, 'attribute', 'private attr symbol_kind=attribute';
+    is %r<edits>.elems, 2, 'private attr edits=2（声明+内部引用）';
+    my Str $shop = after-of(%r, 'lib/Shop.rakumod');
+    ok $shop.contains('has Int $!total = 0;'), 'private attr 声明改名';
+    ok $shop.contains('$!total += $n'), 'private attr 内部引用改名';
+    nok $shop.contains('$!balance'), '旧 private attr 消失';
+}
+{
+    # 带类限定的属性名
+    my %r = rename-workspace($proj.Str, 'Account::$.name', '$.full');
+    ok %r<ok>, '限定属性名 Account::$.name rename ok';
+    ok after-of(%r, 'lib/Shop.rakumod').contains('has Str $.full;'), '限定属性声明改名';
+}
+
+# ---------- 5) rename --at <文件:行:列> ----------
+{
+    my %r = rename-workspace($proj.Str, '', 'Customer', :at('lib/Shop.rakumod:2:7'));
+    ok %r<ok>, '--at class 声明 ok';
+    is %r<symbol_kind>, 'class', '--at class symbol_kind';
+    is %r<old>, 'Account', '--at class old=Account';
+    is %r<new>, 'Customer', '--at class new=Customer';
+    is %r<edits>.elems, 3, '--at class edits=3';
+    ok after-of(%r, 'lib/Shop.rakumod').contains('class Customer {'), '--at class 声明改名';
+}
+{
+    my %r = rename-workspace($proj.Str, '', 'label', :at('lib/Shop.rakumod:3:13'));
+    ok %r<ok>, '--at public attr ok';
+    is %r<symbol_kind>, 'attribute', '--at attr symbol_kind';
+    is %r<old>, '$.name', '--at attr old=$.name';
+    is %r<new>, '$.label', '--at attr 裸新名自动补 $. 前缀';
+    is %r<edits>.elems, 7, '--at attr edits=7';
+    ok after-of(%r, 'lib/Shop.rakumod').contains('has Str $.label;'), '--at attr 声明改名';
+}
+{
+    my %r = rename-workspace($proj.Str, '', 'change-name', :at('lib/Shop.rakumod:7:12'));
+    ok %r<ok>, '--at method ok';
+    is %r<symbol_kind>, 'method', '--at method symbol_kind';
+    is %r<edits>.elems, 2, '--at method edits=2';
+    ok after-of(%r, 'lib/Shop.rakumod').contains('method change-name'), '--at method 声明改名';
+}
+{
+    my %r = rename-workspace($proj.Str, '', 'acct', :at('main.raku:2:4'));
+    ok %r<ok>, '--at lexical variable ok';
+    is %r<symbol_kind>, 'variable', '--at variable symbol_kind';
+    is %r<new>, '$acct', '--at variable 裸新名自动补 sigil';
+    is %r<edits>.elems, 5, '--at variable edits=5（声明+4 引用）';
+    ok after-of(%r, 'main.raku').contains('my $acct = Shop::Account.new'), '--at variable 声明改名';
+    ok after-of(%r, 'main.raku').contains('say $acct.name;'), '--at variable 引用改名';
+}
+{
+    # 行回退：整行只有一个可重命名符号
+    my %r = rename-workspace($proj.Str, '', 'Customer', :at('lib/Shop.rakumod:2:1'));
+    ok %r<ok>, '--at 单符号行回退 ok';
+    is %r<symbol_kind>, 'class', '--at 行回退 class';
+    # 多符号行拒绝
+    my %bad = rename-workspace($proj.Str, '', 'thing', :at('lib/Shop.rakumod:7:1'));
+    nok %bad<ok>, '--at 多符号行拒绝';
+    ok %bad<error>.contains('列'), '--at 多符号行错误提示列';
+    # 文件/位置不存在
+    my %nof = rename-workspace($proj.Str, '', 'X', :at('lib/Nope.rakumod:1:1'));
+    nok %nof<ok>, '--at 文件不存在拒绝';
+    ok %nof<error>.contains('不在工作区'), '--at 文件不存在说明';
+    my %oob = rename-workspace($proj.Str, '', 'X', :at('lib/Shop.rakumod:999:1'));
+    nok %oob<ok>, '--at 越界行拒绝';
+    ok %oob<error>.contains('超出'), '--at 越界说明';
+    my %fmt = rename-workspace($proj.Str, '', 'X', :at('lib/Shop.rakumod'));
+    nok %fmt<ok>, '--at 格式非法拒绝';
+    ok %fmt<error>.contains('文件:行:列'), '--at 格式错误说明';
+}
+
+# ---------- 6) 冲突 / 歧义保守拒绝 ----------
+{
+    my %t = rename-workspace($proj.Str, 'Account', 'VIP');
+    nok %t<ok>, 'class 改名撞已有 class VIP 拒绝';
+    ok %t<error>.contains('已存在类型'), 'class 冲突说明';
+}
+{
+    my %m = rename-workspace($proj.Str, 'unique-op', 'hello');
+    nok %m<ok>, 'method 改名为已存在方法 hello 拒绝';
+    ok %m<error>.contains('已存在同名方法'), 'method 新名冲突说明';
+}
+{
+    my %a = rename-workspace($proj.Str, '$.name', '$.balance');
+    nok %a<ok>, 'public attr 改名为已有属性 base 拒绝';
+    ok %a<error>.contains('已存在属性'), 'attr 冲突说明';
+}
+{
+    my $dup = $dir.add('dup'); $dup.mkdir;
+    write-src($dup, 'a.raku', q:to/RAKU/);
+class A { method same() { 1 } }
+class B { method same() { 2 } }
+RAKU
+    my %r = rename-workspace($dup.Str, 'same', 'other');
+    nok %r<ok>, '重名 method 拒绝（不做接收者类型推导）';
+    ok %r<error>.contains('2 个声明'), '重名 method 声明数说明';
+    ok %r<error>.contains('唯一'), '重名 method 需唯一说明';
+}
+{
+    my $dupa = $dir.add('dupattr'); $dupa.mkdir;
+    write-src($dupa, 'a.raku', q:to/RAKU/);
+class A { has $.id; }
+class B { has $.id; }
+RAKU
+    my %r = rename-workspace($dupa.Str, '$.id', '$.key');
+    nok %r<ok>, '重名 public attr 裸名拒绝';
+    ok %r<error>.contains('2 个声明'), '重名 attr 声明数说明';
+}
+
+# ---------- 7) CLI ----------
+my $raku := $*EXECUTABLE.absolute.Str;
+my $cli := $*PROGRAM.IO.parent.parent.add('bin/reku.raku').absolute.Str;
+sub run-cli(*@args --> Hash) {
+    my $p = run $raku, $cli, |@args, :out, :err;
+    %( exitcode => $p.exitcode, out => $p.out.slurp(:close), err => $p.err.slurp(:close) );
+}
+{
+    my %r = run-cli('rename', 'Shop::Account', 'Customer', $proj.Str, '--json');
+    is %r<exitcode>, 0, 'CLI rename class dry-run exit 0';
+    my $j = from-json(%r<out>);
+    ok $j<ok>, 'CLI rename class ok';
+    is $j<symbol_kind>, 'class', 'CLI rename class symbol_kind=class';
+    is $j<edits>.elems, 3, 'CLI rename class edits=3';
+    is $j<written>, 0, 'CLI dry-run written=0';
+    ok $main.slurp.contains('Shop::Account'), 'CLI dry-run 不改文件';
+}
+{
+    my %r = run-cli('rename', '--at=lib/Shop.rakumod:3:13', 'label', $proj.Str);
+    is %r<exitcode>, 0, 'CLI rename --at dry-run exit 0';
+    ok %r<out>.contains('rename $.name -> $.label (attribute)'), 'CLI --at 文本含 old/new/kind';
+    ok %r<out>.contains('has Str $.label;'), 'CLI --at 文本 diff 含改名';
+}
+{
+    my $cd = $dir.add('cliproj'); $cd.mkdir;
+    my $cf = write-src($cd, 'main.raku', "my \$v = 1;\nsay \$v;\n");
+    my %r = run-cli('rename', '--at=main.raku:1:4', 'val', $cd.Str, '--write', '--json');
+    is %r<exitcode>, 0, 'CLI rename --at --write exit 0';
+    my $j = from-json(%r<out>);
+    ok $j<ok>, 'CLI --at --write ok';
+    is $j<symbol_kind>, 'variable', 'CLI --at --write symbol_kind=variable';
+    is $j<new>, '$val', 'CLI --at --write 自动补 sigil';
+    is $j<written>, 1, 'CLI --at --write written=1';
+    ok $cf.slurp.contains('my $val = 1;'), 'CLI --at --write 落盘声明';
+    ok $cf.slurp.contains('say $val;'), 'CLI --at --write 落盘引用';
+}
+{
+    my %r = run-cli('rename', '--at=lib/Nope.rakumod:1:1', 'X', $proj.Str, '--json');
+    is %r<exitcode>, 1, 'CLI rename --at 文件不存在 exit 1';
+    nok from-json(%r<out>)<ok>, 'CLI rename --at 文件不存在 ok=false';
+    my %u = run-cli('rename', '--json');
+    is %u<exitcode>, 2, 'CLI rename 缺少参数 exit 2';
+}
+
+done-testing;

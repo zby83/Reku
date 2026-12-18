@@ -1,5 +1,22 @@
 # Changes
 
+## 1.18.0 - 2026-12-18
+
+- **`reku rename` 扩展：class / role / method / submethod / 属性 + `--at <文件:行:列>`**
+  - `Reku::Workspace` 索引增强：
+    - package 类型（class/role/module/...）记录 `exported`/`default_export`
+    - 新增 `type-ref`（`RakuAST::Type::Simple`：类型约束、`does`、`Foo::Bar.new` 等）
+    - 新增 `attribute-ref`（`RakuAST::Var::Attribute`：`$!x`/`$.x` 内部引用）
+    - 新增 `named-arg`（ArgList 上下文中的 `key =>` / `:key(...)` / `:key`）
+  - `Reku::Rename::rename-workspace`：
+    - class / role：声明 + 限定类型引用（`Pkg::Old` → `Pkg::New`）+ 同包/嵌套包/file 内未限定类型引用 + 默认导出导入解析；目标类型/包冲突拒绝
+    - method / submethod：声明 + 全工作区 `.old` 调用；方法名在工作区需唯一（不做接收者类型推导）；与公开属性访问器同名/冲突/新名冲突保守拒绝
+    - 属性：`$.x`/`$!x`（支持 `Class::$.x` 限定）；声明 + 同包内部 `$!x`/`$.x` 引用（保留引用自身 twigil）+ 公开属性的外部 `.x` 调用、named-arg key 与 `:x(...)`；公开访问器/新名冲突拒绝；私有属性不改 named-arg
+    - `--at=<文件:行:列>`：库层 `rename-workspace(:at)` 命中声明 token（支持裸新名对变量/属性自动补 sigil/twigil；单符号行可省略列；多符号行要求列）
+    - CLI：`reku rename <旧名> <新名> [目录]` 兼容原有用法；新增 `reku rename --at=<文件:行:列> <新名> [目录]`；`--json`/`--write` 保持
+  - 测试：新增 `t/28-rename-symbols.rakutest`（111 断言：class/role/method/attribute/--at/冲突拒绝/CLI dry-run + `--at --write`）；`t/17`/`t/24` 保持通过。
+  - 已知边界：方法名跨工作区必须唯一（后续可做接收者类型推导）；属性 named-arg/访问器按公开属性名工作区唯一规则处理；未改 `use` 模块名（仅 class/role 类型引用）。
+
 ## 1.17.1 - 2026-12-18
 
 - **修复 `reku migrate` 扫描假失败（6.e 生态扫描解析失败 14 → 预期 2）**

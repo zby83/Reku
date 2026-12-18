@@ -78,6 +78,17 @@ sub doc-indexes(%doc --> Hash:D) {
     %( by-id => %by-id, children => %children );
 }
 
+sub in-arglist-context(%node, %by-id --> Bool:D) {
+    my $cur = %node<parent>;
+    my Int $guard = 0;
+    while $cur.defined && %by-id{$cur}.defined && $guard++ < 64 {
+        my Str $t = (%by-id{$cur}<type> // '').Str;
+        return True if $t eq 'RakuAST::ArgList';
+        $cur = %by-id{$cur}<parent>;
+    }
+    False;
+}
+
 sub package-context(%node, %by-id --> Str:D) {
     my @names;
     my $cur = %node<parent>;
@@ -210,6 +221,7 @@ method scan(Str:D $root --> Hash:D) {
                 my $nr = $name-node.defined ?? $name-node<range> !! $r;
                 next unless $nr.defined;
                 my %lc = pos-line-col($text, $nr<from>.Int);
+                my ($exported, $default-export) = sub-export-flags($n, %chi, $text);
                 @symbols.push: %(
                     name => $decl-name,
                     qualified => $full,
@@ -219,7 +231,7 @@ method scan(Str:D $root --> Hash:D) {
                     file => $abs, rel => $rel,
                     from => $nr<from>.Int, to => $nr<to>.Int,
                     line => %lc<line>, col => %lc<col>,
-                    exported => False, default_export => False,
+                    exported => $exported, default_export => $default-export,
                 );
                 if $t eq 'RakuAST::Module' {
                     %modules{$full} = $rel;
@@ -316,6 +328,73 @@ method scan(Str:D $root --> Hash:D) {
                     from => $r<from>.Int, to => $r<to>.Int,
                     line => %lc<line>, col => %lc<col>,
                 );
+            }
+            elsif $t eq 'RakuAST::Var::Attribute' {
+                next unless $r.defined;
+                my Str $tok = $text.substr($r<from>.Int, $r<to>.Int - $r<from>.Int).trim;
+                next unless $tok.chars && $tok.starts-with('$');
+                my %lc = pos-line-col($text, $r<from>.Int);
+                @references.push: %(
+                    name => $tok, unqualified => $tok, kind => 'attribute-ref',
+                    package => package-context($n, %by-id),
+                    file => $abs, rel => $rel,
+                    from => $r<from>.Int, to => $r<to>.Int,
+                    line => %lc<line>, col => %lc<col>,
+                );
+            }
+            elsif $t eq 'RakuAST::Type::Simple' {
+                my Str $full = ($n<fields><name> // '').Str;
+                next unless $full.chars && $r.defined;
+                my @parts = $full.split('::');
+                my Str $unq = @parts.tail;
+                my %lc = pos-line-col($text, $r<from>.Int);
+                @references.push: %(
+                    name => $full, unqualified => $unq, kind => 'type-ref',
+                    package => package-context($n, %by-id),
+                    file => $abs, rel => $rel,
+                    from => $r<from>.Int, to => $r<to>.Int,
+                    line => %lc<line>, col => %lc<col>,
+                );
+            }
+            elsif $t eq 'RakuAST::FatArrow' {
+                next unless $r.defined && in-arglist-context($n, %by-id);
+                my Str $txt = $text.substr($r<from>.Int, $r<to>.Int - $r<from>.Int);
+                if $txt ~~ /^ \s* (<[A..Za..z_]> <[A..Za..z0..9_-]>*) \s* '=>'/ {
+                    my Str $key = ~$0;
+                    my Int $kp = $txt.index($key);
+                    if $kp.defined {
+                        my Int $from = $r<from>.Int + $kp.Int;
+                        my Int $to = $from + $key.chars;
+                        my %lc = pos-line-col($text, $from);
+                        @references.push: %(
+                            name => $key, unqualified => $key, kind => 'named-arg',
+                            package => package-context($n, %by-id),
+                            file => $abs, rel => $rel,
+                            from => $from, to => $to,
+                            line => %lc<line>, col => %lc<col>,
+                        );
+                    }
+                }
+            }
+            elsif $t eq any(<RakuAST::ColonPair::Value RakuAST::ColonPair::True RakuAST::ColonPair::False>) {
+                next unless $r.defined && in-arglist-context($n, %by-id);
+                my Str $txt = $text.substr($r<from>.Int, $r<to>.Int - $r<from>.Int);
+                if $txt ~~ /^ ':' '!'? (<[A..Za..z_]> <[A..Za..z0..9_-]>*)/ {
+                    my Str $key = ~$0;
+                    my $kp = $txt.index($key, 1);
+                    if $kp.defined {
+                        my Int $from = $r<from>.Int + $kp.Int;
+                        my Int $to = $from + $key.chars;
+                        my %lc = pos-line-col($text, $from);
+                        @references.push: %(
+                            name => $key, unqualified => $key, kind => 'named-arg',
+                            package => package-context($n, %by-id),
+                            file => $abs, rel => $rel,
+                            from => $from, to => $to,
+                            line => %lc<line>, col => %lc<col>,
+                        );
+                    }
+                }
             }
             elsif $t eq any(<RakuAST::Statement::Use RakuAST::Statement::Require>) {
                 my $name-node = Nil;

@@ -121,9 +121,10 @@ sub usage(--> Nil) {
       migrate <文件|目录>         6.e 迁移配方（--target=6.e；--check 只检查；--write 落盘；
                                   --safe-only / --unsafe / --rules=a,b / --diff / --json；
                                   安全自动改写 + report-only 报告，支持目录批量）
-      rename <旧名> <新名> [目录] 保守重命名（Reku::Workspace 索引；文件内词法变量 /
-                                  跨文件导出 sub（our sub ... is export）/ Package::name
-                                  限定调用；--write 落盘，默认 dry-run；--json）
+      rename <旧名> <新名> [目录] 保守重命名（Reku::Workspace 索引；词法变量 / 属性
+                                  （\$.x/\$!x）/ 跨文件导出 sub / class / role / method /
+                                  submethod；Package::name 限定；--at=<文件:行:列> <新名>
+                                  按声明位置重命名；--write 落盘，默认 dry-run；--json）
 
     常用选项：
       --json              机器可读 JSON 输出（lint / fmt / check / fix / files / reach）
@@ -161,7 +162,7 @@ sub parse-args(@args --> Hash) {
             :limit(0), :top(20), :forgiving(''), :profile-suggest(False),
             :kind('parse-error'), :max-seconds(30), :target('6.e'),
             :rules(''), :safe-only(False), :unsafe(False),
-            :dry-run(False), :diff(False),
+            :dry-run(False), :diff(False), :at(''),
             :ast-sub(''), :ast-args([]);
     my %explicit;    # 显式给过的旗标（配置文件只填没给过的）
     my @pos;
@@ -210,6 +211,7 @@ sub parse-args(@args --> Hash) {
             when /^ '--kind=' (.+) $/ { %o<kind> = ~$0; %explicit<kind> = True }
             when /^ '--max-seconds=' (\d+) $/ { %o<max-seconds> = +$0; %explicit<max-seconds> = True }
             when /^ '--target=' (.+) $/ { %o<target> = ~$0; %explicit<target> = True }
+            when /^ '--at=' (.+) $/ { %o<at> = ~$0; %explicit<at> = True }
             when /^ '--root=' (.+) $/ { %o<dir> = ~$0; %explicit<root> = True }
             when '--version' | '-V'  { %o<version> = True }
             when '--help' | '-h'     { %o<help> = True }
@@ -230,9 +232,15 @@ sub parse-args(@args --> Hash) {
         %o<ast-args> = @pos.List;
     }
     elsif %o<subcmd> eq 'rename' {
-        %o<rename-old> = @pos.shift if @pos.elems;
-        %o<rename-new> = @pos.shift if @pos.elems;
-        %o<dir> = @pos[0] if @pos.elems;
+        if (%o<at> // '').chars {
+            %o<rename-new> = @pos.shift if @pos.elems;
+            if @pos.elems { %o<dir> = @pos[0]; %o<dir-set> = True }
+        }
+        else {
+            %o<rename-old> = @pos.shift if @pos.elems;
+            %o<rename-new> = @pos.shift if @pos.elems;
+            if @pos.elems { %o<dir> = @pos[0]; %o<dir-set> = True }
+        }
     }
     else {
         %o<dir> = @pos[0] if @pos.elems;
@@ -1698,15 +1706,16 @@ sub cmd-migrate(%o --> Int) {
 sub cmd-rename(%o --> Int) {
     my Str $old = %o<rename-old> // '';
     my Str $new = %o<rename-new> // '';
+    my Str $at = %o<at> // '';
     my Str $root = %o<dir> // '.';
     my Bool $as-json = ?%o<json>;
-    unless $old.chars && $new.chars {
-        my $err = 'rename 需要旧名与新名：reku rename <旧名> <新名> [目录] [--write] [--json]';
+    unless $new.chars && ($old.chars || $at.chars) {
+        my $err = 'rename 需要参数：reku rename <旧名> <新名> [目录] 或 reku rename --at=<文件:行:列> <新名> [目录] [--write] [--json]';
         if $as-json { say to-json(%( schema => 'rakuast-json-1', ok => False, error => $err ), :sorted-keys) }
         else { say $err }
         return 2;
     }
-    my $res = try { Reku::Rename::rename-workspace($root, $old, $new) };
+    my $res = try { Reku::Rename::rename-workspace($root, $old, $new, :$at) };
     my $err = $!;
     if $err.defined {
         if $as-json { say to-json(%( schema => 'rakuast-json-1', ok => False, error => $err.message.Str ), :sorted-keys) }
@@ -1732,7 +1741,7 @@ sub cmd-rename(%o --> Int) {
         say to-json(%out, :sorted-keys);
     }
     else {
-        say "rename $old -> $new ({$res<symbol_kind>}): {$res<edits>.elems} edits in {$res<files>.elems} files"
+        say "rename {$res<old>} -> {$res<new>} ({$res<symbol_kind>}): {$res<edits>.elems} edits in {$res<files>.elems} files"
             ~ (%o<write> ?? "，已写入 $written 个文件" !! '（dry-run）');
         for @($res<files>) -> $f {
             print $f<diff> if ($f<diff> // '').chars;
