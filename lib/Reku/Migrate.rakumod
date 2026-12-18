@@ -2,7 +2,6 @@ use JSON::Fast;
 use Reku::Parse;
 use Reku::AST::Serialize;
 use Reku::Edit;
-use Reku::Fix;
 use experimental :rakuast;
 
 # =============================================================================
@@ -445,16 +444,42 @@ our sub migrate-source(
         (($f<safety> // '').Str eq 'review') && $f<replacement>.defined;
     }).List;
     my @report = @selected.grep({ (.<safety> // '').Str eq 'report-only' }).List;
+    my %by-recipe;
+    for @selected -> $f { %by-recipe{$f<recipe>}++ }
+
+    # 无实际编辑（scan/check 或只有 review/report-only）：不再二次 parse。
+    # 二次 parse 会撞 Reku::Parse 的包清理/已加载依赖状态（RakuPM::HTTP 等），
+    # 对只读扫描没有意义；返回与 fix-source(空 edits) 等价的契约字段。
+    if !@applicable.elems {
+        return %(
+            schema        => 'rakuast-json-1',
+            ok            => True,
+            kind          => 'migrate',
+            target        => $target,
+            source        => $name,
+            findings      => @selected.List,
+            count         => @selected.elems,
+            recipe_counts => %by-recipe,
+            applied       => 0,
+            skipped       => ().List,
+            suggested     => @suggested.List,
+            report_only   => @report.List,
+            changed       => False,
+            after         => $text,
+            diff          => '',
+            syntax_ok     => True,
+            error         => '',
+        );
+    }
 
     my @edits = @applicable.map(-> $f {
         text-edit($f<from>.Int, $f<to>.Int, $f<replacement>.Str,
             :file($name), :rule($f<recipe>.Str), :safety($f<safety>.Str),
             :message($f<message>.Str))
     }).List;
-    my $fix = fix-source($text, @edits, :name($name));
+    require Reku::Fix;
+    my $fix = Reku::Fix::fix-source($text, @edits, :name($name));
     my $res = $fix<result>;
-    my %by-recipe;
-    for @selected -> $f { %by-recipe{$f<recipe>}++ }
 
     %(
         schema        => 'rakuast-json-1',

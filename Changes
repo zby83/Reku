@@ -1,5 +1,15 @@
 # Changes
 
+## 1.17.1 - 2026-12-18
+
+- **修复 `reku migrate` 扫描假失败（6.e 生态扫描解析失败 14 → 预期 2）**
+  - `Reku::Migrate::migrate-source`：当没有可应用编辑（`--check`/仅 review/report-only）时不再调用 `fix-source` 二次 parse，直接返回等价契约字段；避免 `Reku::Parse` 包清理 + 已加载依赖缓存导致的 `Type ... is not declared` / `already been exported` 假失败（RakuPM::HTTP/Client、Rakuish::REPL::Session、Reku::Rename/Workspace/Fmt 等）。
+  - `Reku::Migrate` 改为延迟 `require Reku::Fix`，避免扫描 `lib/Reku/Fix.rakumod` 时分析器已加载同名模块触发 `Redeclaration of symbol '&fix-rules'`。
+  - `reku migrate` 目录子进程设置 `$*PROGRAM` 指向被查文件，修复 `use lib $*PROGRAM.parent...` 找不到本地 `tools/` 的问题（raku-pm `NamedArgCheck` 3 个文件）；单文件模式同样设置 `$*PROGRAM` 并注册项目 `lib/`。
+  - 目录子进程对 Windows `.precomp` 锁竞争导致的 `Permission denied` / `repo-id` 失败串行重试最多 2 次。
+  - 测试：`t/16-migrate.rakutest` 新增回归段（200 断言，原 190）：`$*PROGRAM` 相对 `use lib`、子包类型模块无二次 parse 假失败、契约字段检查。
+  - 6.e 生态扫描报告同步更新（Reku / raku-pm / Duckula / Rakuish）。
+
 ## 1.17.0 - 2026-12-18
 
 - **`reku reach --profile-suggest`：Precache profile/preload 草稿 + 重模块诊断**

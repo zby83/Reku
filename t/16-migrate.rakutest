@@ -488,4 +488,47 @@ RAKU
     is from-json(%rc<out>)<count>, 0, '单文件写后 count=0';
 }
 
+# ---------- 14) 回归：$*PROGRAM 相对 use lib + 子包类型（避免二次 parse 假失败） ----------
+{
+    my $dir = $tmp.add('proj-regress');
+    $dir.mkdir;
+    ($dir.add('lib/Top')).mkdir(:parents);
+    ($dir.add('tools')).mkdir;
+    ($dir.add('t')).mkdir;
+    $dir.add('lib/Top/Sub.rakumod').spurt(q:to/RAKU/, :enc('utf8'));
+unit module Top::Sub;
+class Top::Sub::Resp is export {
+    has Int $.status = 200;
+}
+RAKU
+    $dir.add('lib/Top/Main.rakumod').spurt(q:to/RAKU/, :enc('utf8'));
+use Top::Sub;
+unit class Top::Main;
+method ok(--> Top::Sub::Resp) { Top::Sub::Resp.new }
+RAKU
+    $dir.add('tools/LocalTool.rakumod').spurt(q:to/RAKU/, :enc('utf8'));
+unit module LocalTool;
+our sub helper() is export { 1 }
+RAKU
+    $dir.add('t/local-tool.t').spurt(q:to/RAKU/, :enc('utf8'));
+use lib $*PROGRAM.parent.parent.add('tools').Str;
+use LocalTool;
+say 42.perl;
+RAKU
+    my %r = run-cli('migrate', $dir.Str, '--check', '--json');
+    is %r<exitcode>, 1, '回归目录 --check 因 findings exit 1';
+    my $j = from-json(%r<out>);
+    ok $j<ok>, '回归目录 ok=true（无假 parse 失败）';
+    is $j<failed_files>, 0, '回归目录 failed_files=0';
+    my $main = @($j<results>).first({ .<source> eq 'lib/Top/Main.rakumod' });
+    ok $main.defined && $main<ok>, '子包类型模块 ok=true';
+    is $main<count>, 0, '子包类型模块 count=0';
+    ok $main<syntax_ok>, '子包类型模块 syntax_ok=true（无二次 parse 假失败）';
+    nok $main<changed>, '子包类型模块 changed=false';
+    my $tool = @($j<results>).first({ .<source> eq 't/local-tool.t' });
+    ok $tool.defined && $tool<ok>, '$*PROGRAM 相对 use lib 的测试文件 ok=true';
+    is $tool<count>, 1, 'local-tool.t 命中 1 条 perl-to-raku';
+    is $tool<findings>[0]<recipe>, 'perl-to-raku', 'local-tool.t recipe=perl-to-raku';
+}
+
 done-testing;

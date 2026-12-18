@@ -42,6 +42,7 @@ my Bool $safe-only = @args.shift eq '1';
 my Bool $unsafe = @args.shift eq '1';
 my IO::Path $root-io = $root.IO;
 my IO::Path $file = $root-io.add($rel);
+my $*PROGRAM = $file;   # 让文件内 `use lib $*PROGRAM.parent...` 正确解析本地 tools/lib
 my $lib = $root-io.add('lib');
 if $lib.d {
     CompUnit::RepositoryRegistry.use-repository(
@@ -1496,6 +1497,25 @@ sub cmd-migrate(%o --> Int) {
             $error-result($rel, 'read', "读取失败：{$rel}", $path);
         }
         else {
+            # 单文件模式与目录模式对齐：$*PROGRAM 指向被查文件，并按位置注册项目 lib/。
+            my $*PROGRAM = $path;
+            my Str $abs-str = $path.absolute.Str.subst('\\', '/', :g);
+            my $proj-lib;
+            my $lib-idx = $abs-str.lc.rindex('/lib/');
+            if $lib-idx.defined {
+                my $cand = $abs-str.substr(0, $lib-idx + 4).IO;
+                $proj-lib = $cand if $cand.d;
+            }
+            if !$proj-lib.defined {
+                my $cwd = $*CWD.absolute.IO;
+                my Str $cwd-str = $cwd.Str.subst('\\', '/', :g).lc;
+                my $cand = $cwd.add('lib');
+                $proj-lib = $cand if $cand.d && $abs-str.lc.starts-with($cwd-str ~ '/');
+            }
+            if $proj-lib.defined {
+                CompUnit::RepositoryRegistry.use-repository(
+                    CompUnit::Repository::FileSystem.new(:prefix($proj-lib.absolute.Str)));
+            }
             my $res = try {
                 Reku::Migrate::migrate-source($text, :name($rel), :$target,
                     :rules($rules-str), :safe-only(%o<safe-only>), :unsafe(%o<unsafe>));
@@ -1519,6 +1539,22 @@ sub cmd-migrate(%o --> Int) {
         }
         my Str $reku-lib = $?FILE.IO.parent.parent.add('lib').Str;
         my Int $jobs = (%o<jobs> // 8).Int > 0 ?? (%o<jobs> // 8).Int !! 8;
+        my $is-transient = -> $got {
+            ?($got.defined && $got ~~ Hash && !($got<ok> // False)
+              && (($got<error> // '').Str ~~ /'Permission denied' | 'repo-id' | 'Failed to open file'/));
+        };
+        my $spawn-sync = -> %job {
+            my $proc = try {
+                run $*EXECUTABLE.Str, "-I$reku-lib", '-e', MIGRATE-CHILD-DRIVER,
+                    $path.Str, %job<rel>, $target, $rules-str,
+                    %o<safe-only> ?? '1' !! '0', %o<unsafe> ?? '1' !! '0', :out, :err;
+            };
+            return %( got => Nil, out => '', err => 'spawn failed' ) unless $proc.defined;
+            my $out = try { $proc.out.slurp(:close) } // '';
+            my $err = try { $proc.err.slurp(:close) } // '';
+            my $got = $out.chars ?? (try { from-json($out) }) !! Nil;
+            %( got => $got, out => $out, err => $err );
+        };
         for @job-list.batch($jobs) -> @wave {
             my @procs = @wave.map(-> %job {
                 my $proc = Proc::Async.new($*EXECUTABLE.Str, "-I$reku-lib", '-e',
@@ -1530,12 +1566,17 @@ sub cmd-migrate(%o --> Int) {
                 $proc.stderr.tap(-> $c { @err.push: $c });
                 %( promise => $proc.start, out => @out, err => @err, |%job );
             });
+            my @retry;
             for @procs -> $j {
                 my $proc = try { await $j<promise> };
                 my $out := $j<out>.join;
                 my $err := $j<err>.join;
                 my $got = $out.chars ?? (try { from-json($out) }) !! Nil;
                 if $got.defined && $got ~~ Hash {
+                    if $is-transient($got) {
+                        @retry.push: %( file => $j<file>, rel => $j<rel> );
+                        next;
+                    }
                     $handle-result(%$got, $j<file>);
                 }
                 else {
@@ -1543,6 +1584,28 @@ sub cmd-migrate(%o --> Int) {
                         // $out.lines.first(*.chars) // '子进程无输出';
                     $error-result($j<rel>, 'internal', "migrate 子进程失败：{$detail}", $j<file>);
                 }
+            }
+            # Windows 下同项目 `.precomp` 锁竞争导致的 Permission denied：串行重试。
+            for 1..2 -> $round {
+                last unless @retry.elems;
+                my @next-retry;
+                for @retry -> %job {
+                    my %run = $spawn-sync(%job);
+                    my $got = %run<got>;
+                    if $got.defined && $got ~~ Hash {
+                        if $is-transient($got) && $round < 2 {
+                            @next-retry.push: %job;
+                            next;
+                        }
+                        $handle-result(%$got, %job<file>);
+                    }
+                    else {
+                        my Str $detail = (%run<err> // '').lines.first(*.chars)
+                            // (%run<out> // '').lines.first(*.chars) // '子进程无输出';
+                        $error-result(%job<rel>, 'internal', "migrate 子进程失败：{$detail}", %job<file>);
+                    }
+                }
+                @retry = @next-retry;
             }
         }
     }

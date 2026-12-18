@@ -3,7 +3,7 @@
 **Raku 语言的静态工具集**——解析、检查、格式化、渐进类型检查。
 渐进式路线：100% 保留原生语法，不碰语言核心，只补工具。
 
-**当前版本：1.17.0**（以 `META6.json` 为唯一事实来源）
+**当前版本：1.17.1**（以 `META6.json` 为唯一事实来源）
 
     raku-pm install Reku
 
@@ -20,7 +20,7 @@
 | `Reku::Lint` | 六规则静态检查（unused-use / missing-type / prefer-bind / bind-then-write / perl-to-raku / perl-var-to-raku；子进程波次 + baseline + --staged） | ✅ v1.13.0 |
 | `Reku::Fmt` | 格式化（七规则 + 保真双检；--check/--write/staged） | ✅ v0.5.0 |
 | `Reku::Reach` | 静态可达集清单（入口 → use/require 闭包 + confidence + compile_time_effects；Precache M6 接入）；`reku reach --profile-suggest` 生成 Precache profile/preload 草稿 + 重模块诊断（`schema=reku-profile-suggest-1`；绝对入口路径归一化） | ✅ v1.17.0 |
-| `reku` CLI | `check/fmt/lint/fix/types/reach/files/deps/ast/migrate/rename` 总入口（bin/reku.raku；关键子命令支持 `--json` 契约；AST dump/query 目录批量、--stable-only/--stats/--limit/--with-span/--forgiving；migrate 目录批量每文件干净子进程；reach --profile-suggest） | ✅ v1.17.0 |
+| `reku` CLI | `check/fmt/lint/fix/types/reach/files/deps/ast/migrate/rename` 总入口（bin/reku.raku；关键子命令支持 `--json` 契约；AST dump/query 目录批量、--stable-only/--stats/--limit/--with-span/--forgiving；migrate 目录批量每文件干净子进程 + $*PROGRAM/项目 lib/transient 锁重试；reach --profile-suggest） | ✅ v1.17.1 |
 | `Reku::AST::Schema` | `rakuast-json-1` 稳定子集分级（stable/provisional/unsupported）与字段投影表 | ✅ v1.7.0 |
 | `Reku::AST::Serialize` | RakuAST 结构视图序列化（JSON / JSONL / 文本树；range/span；`reku ast dump`） | ✅ v1.7.0 |
 | `Reku::AST::Query` | AST 查询/定位（selector、`reku ast query/at/show`） | ✅ v1.8.0 |
@@ -32,7 +32,7 @@
 | `Reku::AST::Stats` | AST 节点类型/稳定性/缺失 range 统计（文件或目录批量，`reku ast stats` / `ast dump --stats`） | ✅ v1.16.0 |
 | `Reku::AST::Shell` | 交互/管道 AST REPL（`reku ast shell [文件]`：`.load`/`query`/`node`/`deparse`/`tree`/`.quit`） | ✅ v1.16.0 |
 | `Reku::Fix` | 修复引擎：5 条规则（`bind-then-write` safe；`unused-use` 纯声明模块 safe / 否则 review；`prefer-bind` review；`perl-to-raku` safe；`perl-var-to-raku` safe）+ 诊断→TextEdit 规划 + 重解析/重跑 lint/幂等闭环（`reku fix` 默认 dry-run，`--write` 落盘，`--unsafe` 应用 review；`--rules`/`--safe-only`/`--diff`/`--json`/`--staged`） | ✅ v1.13.0 |
-| `Reku::Migrate` | 6.e 迁移配方 10 条：safe 3 条（`perl-to-raku`/`perl-var-to-raku`/`perl-new-to-raku`）+ review 1 条（`io-multipath-unlink`：unlink/rmdir 多路径 → `(args).grep(*.IO.unlink/rmdir)`，需 `--unsafe`）+ report-only 6 条（`macro-removed`/`experimental-macros`/`p5tie-removed`/`pm-extension`/`io-multipath-deprecated`/`role-submethod`）；目录批量 `reku migrate <文件\|目录> [--target=6.e] [--check\|--write] [--safe-only] [--unsafe] [--rules=a,b] [--diff] [--json]` | ✅ v1.16.0 |
+| `Reku::Migrate` | 6.e 迁移配方 10 条：safe 3 条（`perl-to-raku`/`perl-var-to-raku`/`perl-new-to-raku`）+ review 1 条（`io-multipath-unlink`：unlink/rmdir 多路径 → `(args).grep(*.IO.unlink/rmdir)`，需 `--unsafe`）+ report-only 6 条（`macro-removed`/`experimental-macros`/`p5tie-removed`/`pm-extension`/`io-multipath-deprecated`/`role-submethod`）；目录批量 `reku migrate <文件\|目录> [--target=6.e] [--check\|--write] [--safe-only] [--unsafe] [--rules=a,b] [--diff] [--json]`；v1.17.1 修复扫描假失败：无编辑不再二次 parse、`require Reku::Fix` 延迟加载、子进程 `$*PROGRAM`/项目 lib/单文件项目 lib 对齐、Windows `.precomp` 锁冲突重试 | ✅ v1.17.1 |
 | `Reku::Workspace` | 项目级符号/引用/import 索引（`schema=reku-workspace-1`；module/class/role/grammar/package/sub/method/variable、导出标记、call/qualified-call/变量引用/imports、parse_errors；`workspace-index($root)`） | ✅ v1.15.0 |
 | `Reku::Rename` | 保守重命名：文件内唯一词法变量 / 工作区子例程（含 `Package::old` 限定）；跨文件导出 sub（`our sub ... is export`）的声明、未限定调用、限定调用、`&old` 可调用引用；歧义/作用域冲突拒绝；临时工作区子进程重新 Parse 验证；`reku rename` 默认 dry-run，`--write` 落盘 | ✅ v1.15.0 |
 | `Reku::Reach::deps-graph` / `reku deps` | 项目级模块依赖图（`modules.deps` + `reverse_dependencies`；支持 `require ::("...")` 与编译期解析；供 Precache P3 消费） | ✅ v1.11.0 |

@@ -321,6 +321,24 @@
     {
       "count": 1,
       "file": "bin/reku.raku",
+      "msg": "`$lib-idx` 声明后从未重绑定，可考虑不可变绑定 `my $lib-idx := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 2,
+      "file": "bin/reku.raku",
+      "msg": "`$cand` 声明后从未重绑定，可考虑不可变绑定 `my $cand := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "bin/reku.raku",
+      "msg": "`$cwd-str` 声明后从未重绑定，可考虑不可变绑定 `my $cwd-str := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "bin/reku.raku",
       "msg": "`$reku-lib` 声明后从未重绑定，可考虑不可变绑定 `my $reku-lib := …`（hint：请人工确认没有 rw 传参依赖它）",
       "rule": "prefer-bind"
     },
@@ -328,6 +346,24 @@
       "count": 1,
       "file": "bin/reku.raku",
       "msg": "`$jobs` 声明后从未重绑定，可考虑不可变绑定 `my $jobs := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "bin/reku.raku",
+      "msg": "`$is-transient` 声明后从未重绑定，可考虑不可变绑定 `my $is-transient := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "bin/reku.raku",
+      "msg": "`$spawn-sync` 声明后从未重绑定，可考虑不可变绑定 `my $spawn-sync := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 2,
+      "file": "bin/reku.raku",
+      "msg": "`$got` 声明后从未重绑定，可考虑不可变绑定 `my $got := …`（hint：请人工确认没有 rw 传参依赖它）",
       "rule": "prefer-bind"
     },
     {
@@ -343,13 +379,7 @@
       "rule": "bind-then-write"
     },
     {
-      "count": 1,
-      "file": "bin/reku.raku",
-      "msg": "`$got` 声明后从未重绑定，可考虑不可变绑定 `my $got := …`（hint：请人工确认没有 rw 传参依赖它）",
-      "rule": "prefer-bind"
-    },
-    {
-      "count": 1,
+      "count": 2,
       "file": "bin/reku.raku",
       "msg": "`$detail` 声明后从未重绑定，可考虑不可变绑定 `my $detail := …`（hint：请人工确认没有 rw 传参依赖它）",
       "rule": "prefer-bind"
@@ -2713,7 +2743,7 @@
       "rule": "prefer-bind"
     },
     {
-      "count": 7,
+      "count": 8,
       "file": "t/16-migrate.rakutest",
       "msg": "`$j` 声明后从未重绑定，可考虑不可变绑定 `my $j := …`（hint：请人工确认没有 rw 传参依赖它）",
       "rule": "prefer-bind"
@@ -2746,6 +2776,18 @@
       "count": 1,
       "file": "t/16-migrate.rakutest",
       "msg": "`$bad-res` 声明后从未重绑定，可考虑不可变绑定 `my $bad-res := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/16-migrate.rakutest",
+      "msg": "`$main` 声明后从未重绑定，可考虑不可变绑定 `my $main := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/16-migrate.rakutest",
+      "msg": "`$tool` 声明后从未重绑定，可考虑不可变绑定 `my $tool := …`（hint：请人工确认没有 rw 传参依赖它）",
       "rule": "prefer-bind"
     },
     {
@@ -3535,6 +3577,6 @@
       "rule": "prefer-bind"
     }
   ],
-  "generated-at": "2026-12-18T03:29:41.478572Z",
+  "generated-at": "2026-12-18T04:23:30.819888Z",
   "version": 1
 }
