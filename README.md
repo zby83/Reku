@@ -3,7 +3,7 @@
 **Raku 语言的静态工具集**——解析、检查、格式化、渐进类型检查。
 渐进式路线：100% 保留原生语法，不碰语言核心，只补工具。
 
-**当前版本：1.16.0**（以 `META6.json` 为唯一事实来源）
+**当前版本：1.16.1**（以 `META6.json` 为唯一事实来源）
 
     raku-pm install Reku
 
@@ -20,7 +20,7 @@
 | `Reku::Lint` | 六规则静态检查（unused-use / missing-type / prefer-bind / bind-then-write / perl-to-raku / perl-var-to-raku；子进程波次 + baseline + --staged） | ✅ v1.13.0 |
 | `Reku::Fmt` | 格式化（七规则 + 保真双检；--check/--write/staged） | ✅ v0.5.0 |
 | `Reku::Reach` | 静态可达集清单（入口 → use/require 闭包 + confidence + compile_time_effects；Precache M6 接入） | ✅ v1.4.0 |
-| `reku` CLI | `check/fmt/lint/fix/types/reach/files/deps/ast/migrate/rename` 总入口（bin/reku.raku；关键子命令支持 `--json` 契约；AST dump/query 目录批量、--stable-only/--stats/--limit/--with-span/--forgiving） | ✅ v1.16.0 |
+| `reku` CLI | `check/fmt/lint/fix/types/reach/files/deps/ast/migrate/rename` 总入口（bin/reku.raku；关键子命令支持 `--json` 契约；AST dump/query 目录批量、--stable-only/--stats/--limit/--with-span/--forgiving；migrate 目录批量每文件干净子进程） | ✅ v1.16.1 |
 | `Reku::AST::Schema` | `rakuast-json-1` 稳定子集分级（stable/provisional/unsupported）与字段投影表 | ✅ v1.7.0 |
 | `Reku::AST::Serialize` | RakuAST 结构视图序列化（JSON / JSONL / 文本树；range/span；`reku ast dump`） | ✅ v1.7.0 |
 | `Reku::AST::Query` | AST 查询/定位（selector、`reku ast query/at/show`） | ✅ v1.8.0 |

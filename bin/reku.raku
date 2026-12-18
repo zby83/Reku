@@ -28,6 +28,58 @@ use Reku::Fix;
 use Reku::Migrate;
 use Reku::Rename;
 
+#| migrate 目录模式：每个文件一个干净子进程（避免 RakuAST/包声明同进程污染），
+#| 子进程注册项目 lib/ 后跑 Reku::Migrate::migrate-source 并把结果 JSON 写回 stdout。
+my constant MIGRATE-CHILD-DRIVER = q:to/DRIVER/;
+use Reku::Migrate;
+use JSON::Fast;
+my @args = @*ARGS;
+my Str $root = @args.shift;
+my Str $rel = @args.shift;
+my Str $target = @args.shift;
+my Str $rules = @args.shift;
+my Bool $safe-only = @args.shift eq '1';
+my Bool $unsafe = @args.shift eq '1';
+my IO::Path $root-io = $root.IO;
+my IO::Path $file = $root-io.add($rel);
+my $lib = $root-io.add('lib');
+if $lib.d {
+    CompUnit::RepositoryRegistry.use-repository(
+        CompUnit::Repository::FileSystem.new(:prefix($lib.absolute.Str)));
+}
+chdir($root);
+my $text = try { $file.slurp(:enc('utf8')) };
+my $res;
+if !$text.defined {
+    $res = %(
+        schema => 'rakuast-json-1', ok => False, kind => 'migrate',
+        target => $target, source => $rel, stage => 'read',
+        error => "读取失败：{$file}",
+        findings => ().List, count => 0, applied => 0, skipped => ().List,
+        suggested => ().List, report_only => ().List,
+        changed => False, diff => '', syntax_ok => False,
+    );
+}
+else {
+    $res = try {
+        Reku::Migrate::migrate-source($text, :name($rel), :$target, :rules($rules),
+            :$safe-only, :$unsafe);
+    };
+    my $err = $!;
+    if !$res.defined {
+        $res = %(
+            schema => 'rakuast-json-1', ok => False, kind => 'migrate',
+            target => $target, source => $rel, stage => 'internal',
+            error => "migrate 失败：" ~ ($err.defined ?? $err.message.Str !! '未知错误'),
+            findings => ().List, count => 0, applied => 0, skipped => ().List,
+            suggested => ().List, report_only => ().List,
+            changed => False, diff => '', syntax_ok => False,
+        );
+    }
+}
+say to-json($res, :sorted-keys);
+DRIVER
+
 #| usage 文本。
 sub usage(--> Nil) {
     print qq:to/HELP/;
@@ -1394,44 +1446,7 @@ sub cmd-migrate(%o --> Int) {
     my Int $failed-files = 0;
     my Bool $all-ok = True;
 
-    for @files -> $f {
-        my Str $rel = $is-single
-            ?? $raw-path
-            !! (($f.relative($path.absolute) // $f.basename).Str.subst('\\', '/', :g));
-        my $text = try { $f.slurp(:enc<utf8>) };
-        my $rerr = $!;
-        if !$text.defined {
-            my Str $msg = "读取失败：{$rel}";
-            @results.push: %(
-                schema => 'rakuast-json-1', ok => False, kind => 'migrate',
-                target => $target, source => $rel, stage => 'read', error => $msg,
-                findings => ().List, count => 0, applied => 0, skipped => ().List,
-                suggested => ().List, report_only => ().List,
-                changed => False, diff => '', syntax_ok => False,
-            );
-            $failed-files++;
-            $all-ok = False;
-            next;
-        }
-        my $res = try {
-            Reku::Migrate::migrate-source($text, :name($rel), :$target,
-                :rules($rules-str), :safe-only(%o<safe-only>), :unsafe(%o<unsafe>));
-        };
-        my $merr = $!;
-        if !$res.defined {
-            my Str $msg = "migrate 失败：" ~ ($merr.defined ?? $merr.message.Str !! '未知错误');
-            @results.push: %(
-                schema => 'rakuast-json-1', ok => False, kind => 'migrate',
-                target => $target, source => $rel, stage => 'internal', error => $msg,
-                findings => ().List, count => 0, applied => 0, skipped => ().List,
-                suggested => ().List, report_only => ().List,
-                changed => False, diff => '', syntax_ok => False,
-            );
-            $failed-files++;
-            $all-ok = False;
-            next;
-        }
-        my %rr = %$res;
+    my $handle-result = -> %rr, IO::Path $f {
         my Bool $r-ok = ?(%rr<ok> // False);
         my Bool $changed = ?(%rr<changed> // False);
         $findings-total += @(%rr<findings> // ()).elems;
@@ -1443,7 +1458,7 @@ sub cmd-migrate(%o --> Int) {
         if %o<write> && $changed && $r-ok {
             my $werr;
             try {
-                $f.spurt(%rr<after>, :enc('utf8'));
+                $f.spurt(%rr<after> // '', :enc('utf8'));
                 CATCH { default { $werr = .message.Str } }
             }
             if $werr.defined {
@@ -1459,6 +1474,75 @@ sub cmd-migrate(%o --> Int) {
         $all-ok = False unless $r-ok;
         %rr<after>:delete;
         @results.push: %rr;
+    };
+
+    my $error-result = -> Str:D $rel, Str:D $stage, Str:D $msg, IO::Path $f {
+        my %rr = %(
+            schema => 'rakuast-json-1', ok => False, kind => 'migrate',
+            target => $target, source => $rel, stage => $stage, error => $msg,
+            findings => ().List, count => 0, applied => 0, skipped => ().List,
+            suggested => ().List, report_only => ().List,
+            changed => False, diff => '', syntax_ok => False,
+        );
+        $handle-result(%rr, $f);
+    };
+
+    if $is-single {
+        my Str $rel = $raw-path;
+        my $text = try { $path.slurp(:enc<utf8>) };
+        if !$text.defined {
+            $error-result($rel, 'read', "读取失败：{$rel}", $path);
+        }
+        else {
+            my $res = try {
+                Reku::Migrate::migrate-source($text, :name($rel), :$target,
+                    :rules($rules-str), :safe-only(%o<safe-only>), :unsafe(%o<unsafe>));
+            };
+            my $merr = $!;
+            if !$res.defined {
+                my Str $msg = "migrate 失败：" ~ ($merr.defined ?? $merr.message.Str !! '未知错误');
+                $error-result($rel, 'internal', $msg, $path);
+            }
+            else {
+                $handle-result(%$res, $path);
+            }
+        }
+    }
+    else {
+        # 目录批量：每文件一个干净子进程，波次并行（避免 RakuAST/包声明同进程污染）。
+        my @job-list;
+        for @files -> $f {
+            my Str $rel = (($f.relative($path.absolute) // $f.basename).Str.subst('\\', '/', :g));
+            @job-list.push: %( file => $f, rel => $rel );
+        }
+        my Str $reku-lib = $?FILE.IO.parent.parent.add('lib').Str;
+        my Int $jobs = (%o<jobs> // 8).Int > 0 ?? (%o<jobs> // 8).Int !! 8;
+        for @job-list.batch($jobs) -> @wave {
+            my @procs = @wave.map(-> %job {
+                my $proc = Proc::Async.new($*EXECUTABLE.Str, "-I$reku-lib", '-e',
+                    MIGRATE-CHILD-DRIVER, $path.Str, %job<rel>, $target, $rules-str,
+                    %o<safe-only> ?? '1' !! '0', %o<unsafe> ?? '1' !! '0');
+                my @out;
+                my @err;
+                $proc.stdout.tap(-> $c { @out.push: $c });
+                $proc.stderr.tap(-> $c { @err.push: $c });
+                %( promise => $proc.start, out => @out, err => @err, |%job );
+            });
+            for @procs -> $j {
+                my $proc = try { await $j<promise> };
+                my $out := $j<out>.join;
+                my $err := $j<err>.join;
+                my $got = $out.chars ?? (try { from-json($out) }) !! Nil;
+                if $got.defined && $got ~~ Hash {
+                    $handle-result(%$got, $j<file>);
+                }
+                else {
+                    my Str $detail = $err.lines.first(*.chars)
+                        // $out.lines.first(*.chars) // '子进程无输出';
+                    $error-result($j<rel>, 'internal', "migrate 子进程失败：{$detail}", $j<file>);
+                }
+            }
+        }
     }
 
     my Int $code = do {

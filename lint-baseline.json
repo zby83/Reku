@@ -49,7 +49,7 @@
       "rule": "prefer-bind"
     },
     {
-      "count": 5,
+      "count": 4,
       "file": "bin/reku.raku",
       "msg": "`$msg` 声明后从未重绑定，可考虑不可变绑定 `my $msg := …`（hint：请人工确认没有 rw 传参依赖它）",
       "rule": "prefer-bind"
@@ -309,6 +309,54 @@
     {
       "count": 1,
       "file": "bin/reku.raku",
+      "msg": "`$handle-result` 声明后从未重绑定，可考虑不可变绑定 `my $handle-result := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "bin/reku.raku",
+      "msg": "`$error-result` 声明后从未重绑定，可考虑不可变绑定 `my $error-result := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "bin/reku.raku",
+      "msg": "`$reku-lib` 声明后从未重绑定，可考虑不可变绑定 `my $reku-lib := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "bin/reku.raku",
+      "msg": "`$jobs` 声明后从未重绑定，可考虑不可变绑定 `my $jobs := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "bin/reku.raku",
+      "msg": "`$out` 用 := 不可变绑定后又被改写 —— 运行时必现 “Cannot modify an immutable …”（改回 = 或去掉改写）",
+      "rule": "bind-then-write"
+    },
+    {
+      "count": 1,
+      "file": "bin/reku.raku",
+      "msg": "`$err` 用 := 不可变绑定后又被改写 —— 运行时必现 “Cannot modify an immutable …”（改回 = 或去掉改写）",
+      "rule": "bind-then-write"
+    },
+    {
+      "count": 1,
+      "file": "bin/reku.raku",
+      "msg": "`$got` 声明后从未重绑定，可考虑不可变绑定 `my $got := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "bin/reku.raku",
+      "msg": "`$detail` 声明后从未重绑定，可考虑不可变绑定 `my $detail := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "bin/reku.raku",
       "msg": "`$old` 声明后从未重绑定，可考虑不可变绑定 `my $old := …`（hint：请人工确认没有 rw 传参依赖它）",
       "rule": "prefer-bind"
     },
@@ -316,12 +364,6 @@
       "count": 1,
       "file": "bin/reku.raku",
       "msg": "`$new` 声明后从未重绑定，可考虑不可变绑定 `my $new := …`（hint：请人工确认没有 rw 传参依赖它）",
-      "rule": "prefer-bind"
-    },
-    {
-      "count": 1,
-      "file": "bin/reku.raku",
-      "msg": "`$err` 声明后从未重绑定，可考虑不可变绑定 `my $err := …`（hint：请人工确认没有 rw 传参依赖它）",
       "rule": "prefer-bind"
     },
     {
@@ -3451,6 +3493,6 @@
       "rule": "prefer-bind"
     }
   ],
-  "generated-at": "2026-12-18T02:44:53.952190Z",
+  "generated-at": "2026-12-18T03:21:18.311359Z",
   "version": 1
 }

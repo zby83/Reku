@@ -1,5 +1,15 @@
 # Changes
 
+## 1.16.1 - 2026-12-18
+
+- **`reku migrate` 目录批量隔离 + 6.e 生态就绪度扫描报告**
+  - `cmd-migrate` 目录模式改为**每文件一个干净子进程 + 波次并行**（`--jobs`，子进程注册项目 `lib/` 后调用 `Reku::Migrate::migrate-source`），避免真实项目在同一进程连续解析时的 RakuAST/包声明全局污染（`Redeclaration` / `Merging GLOBAL symbols failed`）；单文件模式保持原行为。
+  - 新增 `docs/6E-ECOSYSTEM-READINESS-2026-12-18.md`：扫描 Reku / raku-pm / Duckula / Rakuish 共 623 文件：
+    - findings 6（4 条 Reku 测试 fixture 的 macro/experimental-macros，2 条 Rakuish `t/33-colors.t` 旧式 `chmod` report-only）
+    - safe/review 配方命中 0
+    - 解析失败 14（模块自引用/复杂类型别名/测试工具依赖/权限）；报告列出明细、结论与后续 Top 100–200 发行版扩展计划
+  - 测试：`t/16-migrate.rakutest` 190 断言保持通过；全量 27 个测试文件通过。
+
 ## 1.16.0 - 2026-12-18
 
 - **Migrate review 配方 + AST 收尾（schema / shell / stats / 目录批量 / 选项）**
