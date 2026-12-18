@@ -137,7 +137,14 @@ my constant RECIPE-IDS = <perl-to-raku perl-var-to-raku perl-new-to-raku
     macro-removed experimental-macros p5tie-removed pm-extension
     io-multipath-unlink io-multipath-deprecated role-submethod>;
 
-sub mk-report(Str:D $recipe, Str:D $msg, Str:D $doc, Int :$line = 1, Int :$col = 1 --> Hash:D) {
+sub mk-report(
+    Str:D $recipe,
+    Str:D $msg,
+    Str:D $doc,
+    Int :$line = 1,
+    Int :$col = 1,
+    --> Hash:D
+) {
     %(
         recipe  => $recipe,
         message => $msg,
@@ -435,8 +442,8 @@ our sub migrate-source(
     my @suggested = $unsafe
         ?? ().List
         !! @selected.grep(-> $f {
-            (($f<safety> // '').Str eq 'review') && $f<replacement>.defined;
-        }).List;
+        (($f<safety> // '').Str eq 'review') && $f<replacement>.defined;
+    }).List;
     my @report = @selected.grep({ (.<safety> // '').Str eq 'report-only' }).List;
 
     my @edits = @applicable.map(-> $f {

@@ -53,7 +53,11 @@ our sub span-info(Reku::Parsed $parsed, $range, Int :$max = 200) is export {
 }
 
 #| 构建 rakuast-json-1 文档 Hash。
-our sub serialize(Reku::Parsed $parsed, Bool :$span = False --> Hash:D) is export {
+our sub serialize(
+    Reku::Parsed $parsed,
+    Bool :$span = False,
+    --> Hash:D
+) is export {
     my @nodes;
     my %seen;
     my $root = 0;
@@ -122,7 +126,7 @@ our sub serialize(Reku::Parsed $parsed, Bool :$span = False --> Hash:D) is expor
             version        => $*RAKU.compiler.version.Str.subst(/^ 'v'/, ''),
             language_level => $*RAKU.version.Str.subst(/^ 'v'/, ''),
         ),
-        source   => %(
+        source => %(
             path  => $parsed.name,
             chars => $parsed.text.chars,
             sha1  => nqp::sha1($parsed.text).lc,
@@ -161,7 +165,11 @@ our sub dump-doc-jsonl($doc --> Str:D) is export {
     @lines.join("\n") ~ "\n";
 }
 
-our sub dump-jsonl(Reku::Parsed $parsed, Bool :$span = False --> Str:D) is export {
+our sub dump-jsonl(
+    Reku::Parsed $parsed,
+    Bool :$span = False,
+    --> Str:D
+) is export {
     dump-doc-jsonl(serialize($parsed, :$span));
 }
 
@@ -216,7 +224,11 @@ our sub stable-only($doc --> Hash:D) is export {
 }
 
 #| 终端友好的文本树：`[id] Type line:col..line:col key=value ...`。
-our sub dump-tree(Reku::Parsed $parsed, Bool :$span = False --> Str:D) is export {
+our sub dump-tree(
+    Reku::Parsed $parsed,
+    Bool :$span = False,
+    --> Str:D
+) is export {
     my $doc = serialize($parsed, :$span);
     my @nodes = @($doc<nodes>);
     my %by-id = @nodes.map(-> $n { $n<id> => $n });

@@ -22,7 +22,11 @@ sub top-list(%counts, Int:D $top --> List:D) {
 }
 
 #| 单个已解析文件的统计片段。
-our sub stats-for-parsed(Reku::Parsed $parsed, Str:D :$file = '' --> Hash:D) is export {
+our sub stats-for-parsed(
+    Reku::Parsed $parsed,
+    Str:D :$file = '',
+    --> Hash:D
+) is export {
     my $doc = serialize($parsed);
     my @nodes = @($doc<nodes>);
     my %by-type;

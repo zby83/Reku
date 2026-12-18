@@ -1,9 +1,117 @@
 {
   "findings": [
     {
-      "count": 2,
+      "count": 1,
+      "file": "bin/reku.raku",
+      "msg": "`$path` 用 := 不可变绑定后又被改写 —— 运行时必现 “Cannot modify an immutable …”（改回 = 或去掉改写）",
+      "rule": "bind-then-write"
+    },
+    {
+      "count": 6,
+      "file": "bin/reku.raku",
+      "msg": "`$as-json` 声明后从未重绑定，可考虑不可变绑定 `my $as-json := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 4,
       "file": "bin/reku.raku",
       "msg": "`$r` 声明后从未重绑定，可考虑不可变绑定 `my $r := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "bin/reku.raku",
+      "msg": "`$write` 声明后从未重绑定，可考虑不可变绑定 `my $write := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "bin/reku.raku",
+      "msg": "`$staged` 声明后从未重绑定，可考虑不可变绑定 `my $staged := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 3,
+      "file": "bin/reku.raku",
+      "msg": "`$fs` 声明后从未重绑定，可考虑不可变绑定 `my $fs := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 3,
+      "file": "bin/reku.raku",
+      "msg": "`$lr` 声明后从未重绑定，可考虑不可变绑定 `my $lr := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "bin/reku.raku",
+      "msg": "`$root-str` 声明后从未重绑定，可考虑不可变绑定 `my $root-str := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 5,
+      "file": "bin/reku.raku",
+      "msg": "`$msg` 声明后从未重绑定，可考虑不可变绑定 `my $msg := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 2,
+      "file": "bin/reku.raku",
+      "msg": "`$fr` 声明后从未重绑定，可考虑不可变绑定 `my $fr := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "bin/reku.raku",
+      "msg": "`$r-changed` 声明后从未重绑定，可考虑不可变绑定 `my $r-changed := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "bin/reku.raku",
+      "msg": "`$pending` 声明后从未重绑定，可考虑不可变绑定 `my $pending := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 3,
+      "file": "bin/reku.raku",
+      "msg": "`$code` 声明后从未重绑定，可考虑不可变绑定 `my $code := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 2,
+      "file": "bin/reku.raku",
+      "msg": "`$mode` 声明后从未重绑定，可考虑不可变绑定 `my $mode := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 3,
+      "file": "bin/reku.raku",
+      "msg": "`$ok` 声明后从未重绑定，可考虑不可变绑定 `my $ok := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "bin/reku.raku",
+      "msg": "`$ne` 声明后从未重绑定，可考虑不可变绑定 `my $ne := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "bin/reku.raku",
+      "msg": "`$ns` 声明后从未重绑定，可考虑不可变绑定 `my $ns := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 2,
+      "file": "bin/reku.raku",
+      "msg": "`$ln` 声明后从未重绑定，可考虑不可变绑定 `my $ln := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 2,
+      "file": "bin/reku.raku",
+      "msg": "`$ch` 声明后从未重绑定，可考虑不可变绑定 `my $ch := …`（hint：请人工确认没有 rw 传参依赖它）",
       "rule": "prefer-bind"
     },
     {
@@ -16,12 +124,6 @@
       "count": 1,
       "file": "bin/reku.raku",
       "msg": "`$level` 声明后从未重绑定，可考虑不可变绑定 `my $level := …`（hint：请人工确认没有 rw 传参依赖它）",
-      "rule": "prefer-bind"
-    },
-    {
-      "count": 1,
-      "file": "bin/reku.raku",
-      "msg": "`$name` 声明后从未重绑定，可考虑不可变绑定 `my $name := …`（hint：请人工确认没有 rw 传参依赖它）",
       "rule": "prefer-bind"
     },
     {
@@ -57,13 +159,13 @@
     {
       "count": 1,
       "file": "bin/reku.raku",
-      "msg": "`$fps-json` 声明后从未重绑定，可考虑不可变绑定 `my $fps-json := …`（hint：请人工确认没有 rw 传参依赖它）",
-      "rule": "prefer-bind"
+      "msg": "`$f` 用 := 不可变绑定后又被改写 —— 运行时必现 “Cannot modify an immutable …”（改回 = 或去掉改写）",
+      "rule": "bind-then-write"
     },
     {
       "count": 1,
       "file": "bin/reku.raku",
-      "msg": "`$lr` 声明后从未重绑定，可考虑不可变绑定 `my $lr := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "msg": "`$fps-json` 声明后从未重绑定，可考虑不可变绑定 `my $fps-json := …`（hint：请人工确认没有 rw 传参依赖它）",
       "rule": "prefer-bind"
     },
     {
@@ -73,15 +175,585 @@
       "rule": "prefer-bind"
     },
     {
-      "count": 1,
+      "count": 2,
       "file": "bin/reku.raku",
-      "msg": "`$ok` 声明后从未重绑定，可考虑不可变绑定 `my $ok := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "msg": "`$changed` 声明后从未重绑定，可考虑不可变绑定 `my $changed := …`（hint：请人工确认没有 rw 传参依赖它）",
       "rule": "prefer-bind"
     },
     {
       "count": 1,
       "file": "bin/reku.raku",
+      "msg": "`$json-err` 声明后从未重绑定，可考虑不可变绑定 `my $json-err := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 2,
+      "file": "bin/reku.raku",
+      "msg": "`$st` 声明后从未重绑定，可考虑不可变绑定 `my $st := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "bin/reku.raku",
+      "msg": "`$selector` 声明后从未重绑定，可考虑不可变绑定 `my $selector := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "bin/reku.raku",
+      "msg": "`$qpre` 声明后从未重绑定，可考虑不可变绑定 `my $qpre := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "bin/reku.raku",
+      "msg": "`$is-dir` 声明后从未重绑定，可考虑不可变绑定 `my $is-dir := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 3,
+      "file": "bin/reku.raku",
+      "msg": "`$doc` 声明后从未重绑定，可考虑不可变绑定 `my $doc := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "bin/reku.raku",
+      "msg": "`$lim` 声明后从未重绑定，可考虑不可变绑定 `my $lim := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "bin/reku.raku",
+      "msg": "`$prefix` 声明后从未重绑定，可考虑不可变绑定 `my $prefix := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "bin/reku.raku",
+      "msg": "`$col` 声明后从未重绑定，可考虑不可变绑定 `my $col := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 2,
+      "file": "bin/reku.raku",
+      "msg": "`$hit` 声明后从未重绑定，可考虑不可变绑定 `my $hit := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "bin/reku.raku",
+      "msg": "`$mark` 声明后从未重绑定，可考虑不可变绑定 `my $mark := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "bin/reku.raku",
+      "msg": "`$pa` 声明后从未重绑定，可考虑不可变绑定 `my $pa := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "bin/reku.raku",
+      "msg": "`$pb` 声明后从未重绑定，可考虑不可变绑定 `my $pb := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "bin/reku.raku",
+      "msg": "`$da` 声明后从未重绑定，可考虑不可变绑定 `my $da := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "bin/reku.raku",
+      "msg": "`$db` 声明后从未重绑定，可考虑不可变绑定 `my $db := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 2,
+      "file": "bin/reku.raku",
+      "msg": "`$kf` 声明后从未重绑定，可考虑不可变绑定 `my $kf := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "bin/reku.raku",
+      "msg": "`$rt` 声明后从未重绑定，可考虑不可变绑定 `my $rt := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "bin/reku.raku",
+      "msg": "`$failed` 声明后从未重绑定，可考虑不可变绑定 `my $failed := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "bin/reku.raku",
+      "msg": "`$tag` 声明后从未重绑定，可考虑不可变绑定 `my $tag := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "bin/reku.raku",
+      "msg": "`$rules-str` 声明后从未重绑定，可考虑不可变绑定 `my $rules-str := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "bin/reku.raku",
+      "msg": "`$is-single` 声明后从未重绑定，可考虑不可变绑定 `my $is-single := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "bin/reku.raku",
+      "msg": "`$old` 声明后从未重绑定，可考虑不可变绑定 `my $old := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "bin/reku.raku",
+      "msg": "`$new` 声明后从未重绑定，可考虑不可变绑定 `my $new := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "bin/reku.raku",
+      "msg": "`$err` 声明后从未重绑定，可考虑不可变绑定 `my $err := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/AST/Diff.rakumod",
+      "msg": "`$n` 声明后从未重绑定，可考虑不可变绑定 `my $n := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/AST/Diff.rakumod",
+      "msg": "`$m` 声明后从未重绑定，可考虑不可变绑定 `my $m := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/AST/Diff.rakumod",
+      "msg": "`$root-a` 声明后从未重绑定，可考虑不可变绑定 `my $root-a := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/AST/Diff.rakumod",
+      "msg": "`$root-b` 声明后从未重绑定，可考虑不可变绑定 `my $root-b := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/AST/Diff.rakumod",
+      "msg": "`$pta` 声明后从未重绑定，可考虑不可变绑定 `my $pta := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/AST/Diff.rakumod",
+      "msg": "`$ptb` 声明后从未重绑定，可考虑不可变绑定 `my $ptb := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/AST/Diff.rakumod",
+      "msg": "`$aid` 声明后从未重绑定，可考虑不可变绑定 `my $aid := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/AST/Diff.rakumod",
+      "msg": "`$equal` 声明后从未重绑定，可考虑不可变绑定 `my $equal := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 2,
+      "file": "lib/Reku/AST/Diff.rakumod",
+      "msg": "`$res` 声明后从未重绑定，可考虑不可变绑定 `my $res := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/AST/Diff.rakumod",
+      "msg": "`$doc1` 声明后从未重绑定，可考虑不可变绑定 `my $doc1 := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/AST/Diff.rakumod",
+      "msg": "`$doc2` 声明后从未重绑定，可考虑不可变绑定 `my $doc2 := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/AST/Diff.rakumod",
+      "msg": "`$diff` 声明后从未重绑定，可考虑不可变绑定 `my $diff := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/AST/Errors.rakumod",
+      "msg": "`$parsed` 声明后从未重绑定，可考虑不可变绑定 `my $parsed := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/AST/Errors.rakumod",
+      "msg": "`$marker` 声明后从未重绑定，可考虑不可变绑定 `my $marker := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/AST/Errors.rakumod",
+      "msg": "`$idx` 声明后从未重绑定，可考虑不可变绑定 `my $idx := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/AST/Errors.rakumod",
+      "msg": "`$needle` 声明后从未重绑定，可考虑不可变绑定 `my $needle := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/AST/Errors.rakumod",
+      "msg": "`$start` 声明后从未重绑定，可考虑不可变绑定 `my $start := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/AST/Errors.rakumod",
+      "msg": "`$prefix` 声明后从未重绑定，可考虑不可变绑定 `my $prefix := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/AST/Errors.rakumod",
+      "msg": "`$p` 声明后从未重绑定，可考虑不可变绑定 `my $p := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/AST/Errors.rakumod",
+      "msg": "`$from` 声明后从未重绑定，可考虑不可变绑定 `my $from := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/AST/Errors.rakumod",
+      "msg": "`$to` 声明后从未重绑定，可考虑不可变绑定 `my $to := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/AST/Errors.rakumod",
+      "msg": "`$first` 声明后从未重绑定，可考虑不可变绑定 `my $first := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/AST/Query.rakumod",
+      "msg": "`$s` 声明后从未重绑定，可考虑不可变绑定 `my $s := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/AST/Query.rakumod",
+      "msg": "`$lb` 声明后从未重绑定，可考虑不可变绑定 `my $lb := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/AST/Query.rakumod",
+      "msg": "`$str` 声明后从未重绑定，可考虑不可变绑定 `my $str := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/AST/Query.rakumod",
+      "msg": "`$step-idx` 声明后从未重绑定，可考虑不可变绑定 `my $step-idx := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/AST/Query.rakumod",
+      "msg": "`$b-span` 声明后从未重绑定，可考虑不可变绑定 `my $b-span := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/AST/Query.rakumod",
+      "msg": "`$n-span` 声明后从未重绑定，可考虑不可变绑定 `my $n-span := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/AST/Reduce.rakumod",
+      "msg": "`$d` 声明后从未重绑定，可考虑不可变绑定 `my $d := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/AST/Reduce.rakumod",
+      "msg": "`$rt` 声明后从未重绑定，可考虑不可变绑定 `my $rt := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/AST/Reduce.rakumod",
+      "msg": "`$start` 声明后从未重绑定，可考虑不可变绑定 `my $start := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/AST/Reduce.rakumod",
       "msg": "`$code` 声明后从未重绑定，可考虑不可变绑定 `my $code := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/AST/Reduce.rakumod",
+      "msg": "`$reduced-src` 声明后从未重绑定，可考虑不可变绑定 `my $reduced-src := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 3,
+      "file": "lib/Reku/AST/Render.rakumod",
+      "msg": "`$fs` 声明后从未重绑定，可考虑不可变绑定 `my $fs := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/AST/Render.rakumod",
+      "msg": "`$json` 声明后从未重绑定，可考虑不可变绑定 `my $json := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/AST/Render.rakumod",
+      "msg": "`$src-html` 声明后从未重绑定，可考虑不可变绑定 `my $src-html := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/AST/Render.rakumod",
+      "msg": "`$title-html` 声明后从未重绑定，可考虑不可变绑定 `my $title-html := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 6,
+      "file": "lib/Reku/AST/Schema.rakumod",
+      "msg": "`$v` 用 := 不可变绑定后又被改写 —— 运行时必现 “Cannot modify an immutable …”（改回 = 或去掉改写）",
+      "rule": "bind-then-write"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/AST/Schema.rakumod",
+      "msg": "`$type` 声明后从未重绑定，可考虑不可变绑定 `my $type := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/AST/Serialize.rakumod",
+      "msg": "`$origin` 用 := 不可变绑定后又被改写 —— 运行时必现 “Cannot modify an immutable …”（改回 = 或去掉改写）",
+      "rule": "bind-then-write"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/AST/Serialize.rakumod",
+      "msg": "`$len` 声明后从未重绑定，可考虑不可变绑定 `my $len := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/AST/Serialize.rakumod",
+      "msg": "`$sl` 声明后从未重绑定，可考虑不可变绑定 `my $sl := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/AST/Serialize.rakumod",
+      "msg": "`$sc` 声明后从未重绑定，可考虑不可变绑定 `my $sc := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/AST/Serialize.rakumod",
+      "msg": "`$el` 声明后从未重绑定，可考虑不可变绑定 `my $el := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/AST/Serialize.rakumod",
+      "msg": "`$ec` 声明后从未重绑定，可考虑不可变绑定 `my $ec := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/AST/Serialize.rakumod",
+      "msg": "`$truncated` 声明后从未重绑定，可考虑不可变绑定 `my $truncated := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/AST/Serialize.rakumod",
+      "msg": "`$id` 声明后从未重绑定，可考虑不可变绑定 `my $id := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/AST/Serialize.rakumod",
+      "msg": "`$type` 声明后从未重绑定，可考虑不可变绑定 `my $type := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/AST/Serialize.rakumod",
+      "msg": "`$stability` 声明后从未重绑定，可考虑不可变绑定 `my $stability := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/AST/Serialize.rakumod",
+      "msg": "`$range` 声明后从未重绑定，可考虑不可变绑定 `my $range := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/AST/Serialize.rakumod",
+      "msg": "`$doc` 声明后从未重绑定，可考虑不可变绑定 `my $doc := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/AST/Serialize.rakumod",
+      "msg": "`$rs` 声明后从未重绑定，可考虑不可变绑定 `my $rs := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/AST/Shell.rakumod",
+      "msg": "`$text` 声明后从未重绑定，可考虑不可变绑定 `my $text := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/AST/Shell.rakumod",
+      "msg": "`$pr` 声明后从未重绑定，可考虑不可变绑定 `my $pr := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 2,
+      "file": "lib/Reku/AST/Shell.rakumod",
+      "msg": "`$msg` 声明后从未重绑定，可考虑不可变绑定 `my $msg := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/AST/Shell.rakumod",
+      "msg": "`$line` 声明后从未重绑定，可考虑不可变绑定 `my $line := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/AST/Shell.rakumod",
+      "msg": "`$sel` 声明后从未重绑定，可考虑不可变绑定 `my $sel := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/AST/Shell.rakumod",
+      "msg": "`$res` 声明后从未重绑定，可考虑不可变绑定 `my $res := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 2,
+      "file": "lib/Reku/AST/Shell.rakumod",
+      "msg": "`$fs` 声明后从未重绑定，可考虑不可变绑定 `my $fs := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 3,
+      "file": "lib/Reku/AST/Shell.rakumod",
+      "msg": "`$target` 声明后从未重绑定，可考虑不可变绑定 `my $target := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 3,
+      "file": "lib/Reku/AST/Shell.rakumod",
+      "msg": "`$hit` 声明后从未重绑定，可考虑不可变绑定 `my $hit := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/AST/Shell.rakumod",
+      "msg": "`$id` 声明后从未重绑定，可考虑不可变绑定 `my $id := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/AST/Shell.rakumod",
+      "msg": "`$dep` 声明后从未重绑定，可考虑不可变绑定 `my $dep := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/AST/Stats.rakumod",
+      "msg": "未使用的 use: Reku::AST::Schema（本地模块；挖掉 use 行后的全文里未见其类型名或导出符号）",
+      "rule": "unused-use"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/AST/Stats.rakumod",
+      "msg": "`$doc` 声明后从未重绑定，可考虑不可变绑定 `my $doc := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/AST/Stats.rakumod",
+      "msg": "`$t` 声明后从未重绑定，可考虑不可变绑定 `my $t := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/AST/Stats.rakumod",
+      "msg": "`$s` 声明后从未重绑定，可考虑不可变绑定 `my $s := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/AST/Stats.rakumod",
+      "msg": "`$is-dir` 声明后从未重绑定，可考虑不可变绑定 `my $is-dir := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/AST/Stats.rakumod",
+      "msg": "`$abs` 声明后从未重绑定，可考虑不可变绑定 `my $abs := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/AST/Stats.rakumod",
+      "msg": "`$rel` 声明后从未重绑定，可考虑不可变绑定 `my $rel := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/AST/Stats.rakumod",
+      "msg": "`$text` 声明后从未重绑定，可考虑不可变绑定 `my $text := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/AST/Stats.rakumod",
+      "msg": "`$parsed` 声明后从未重绑定，可考虑不可变绑定 `my $parsed := …`（hint：请人工确认没有 rw 传参依赖它）",
       "rule": "prefer-bind"
     },
     {
@@ -91,9 +763,9 @@
       "rule": "prefer-bind"
     },
     {
-      "count": 2,
+      "count": 1,
       "file": "lib/Reku/Check.rakumod",
-      "msg": "`$ok` 声明后从未重绑定，可考虑不可变绑定 `my $ok := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "msg": "`$span` 声明后从未重绑定，可考虑不可变绑定 `my $span := …`（hint：请人工确认没有 rw 传参依赖它）",
       "rule": "prefer-bind"
     },
     {
@@ -129,13 +801,7 @@
     {
       "count": 1,
       "file": "lib/Reku/Check.rakumod",
-      "msg": "`$untyped` 声明后从未重绑定，可考虑不可变绑定 `my $untyped := …`（hint：请人工确认没有 rw 传参依赖它）",
-      "rule": "prefer-bind"
-    },
-    {
-      "count": 1,
-      "file": "lib/Reku/Check.rakumod",
-      "msg": "`$p` 声明后从未重绑定，可考虑不可变绑定 `my $p := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "msg": "`$shadowed` 声明后从未重绑定，可考虑不可变绑定 `my $shadowed := …`（hint：请人工确认没有 rw 传参依赖它）",
       "rule": "prefer-bind"
     },
     {
@@ -146,9 +812,417 @@
     },
     {
       "count": 1,
+      "file": "lib/Reku/Edit.rakumod",
+      "msg": "`$af` 声明后从未重绑定，可考虑不可变绑定 `my $af := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Edit.rakumod",
+      "msg": "`$at` 声明后从未重绑定，可考虑不可变绑定 `my $at := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Edit.rakumod",
+      "msg": "`$bf` 声明后从未重绑定，可考虑不可变绑定 `my $bf := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Edit.rakumod",
+      "msg": "`$bt` 声明后从未重绑定，可考虑不可变绑定 `my $bt := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Edit.rakumod",
+      "msg": "`$len` 声明后从未重绑定，可考虑不可变绑定 `my $len := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 2,
+      "file": "lib/Reku/Edit.rakumod",
+      "msg": "`$f` 声明后从未重绑定，可考虑不可变绑定 `my $f := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 2,
+      "file": "lib/Reku/Edit.rakumod",
+      "msg": "`$t` 声明后从未重绑定，可考虑不可变绑定 `my $t := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Edit.rakumod",
+      "msg": "`$r` 声明后从未重绑定，可考虑不可变绑定 `my $r := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Edit.rakumod",
+      "msg": "`$c` 声明后从未重绑定，可考虑不可变绑定 `my $c := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Edit.rakumod",
+      "msg": "`$n` 声明后从未重绑定，可考虑不可变绑定 `my $n := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Edit.rakumod",
+      "msg": "`$m` 声明后从未重绑定，可考虑不可变绑定 `my $m := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Edit.rakumod",
+      "msg": "`$start` 声明后从未重绑定，可考虑不可变绑定 `my $start := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Edit.rakumod",
+      "msg": "`$old-count` 声明后从未重绑定，可考虑不可变绑定 `my $old-count := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Edit.rakumod",
+      "msg": "`$new-count` 声明后从未重绑定，可考虑不可变绑定 `my $new-count := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 2,
+      "file": "lib/Reku/Fix.rakumod",
+      "msg": "`$pre` 声明后从未重绑定，可考虑不可变绑定 `my $pre := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 2,
+      "file": "lib/Reku/Fix.rakumod",
+      "msg": "`$lf` 声明后从未重绑定，可考虑不可变绑定 `my $lf := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 2,
+      "file": "lib/Reku/Fix.rakumod",
+      "msg": "`$crlf` 声明后从未重绑定，可考虑不可变绑定 `my $crlf := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Fix.rakumod",
+      "msg": "`$tail` 声明后从未重绑定，可考虑不可变绑定 `my $tail := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 2,
+      "file": "lib/Reku/Fix.rakumod",
+      "msg": "`$line` 声明后从未重绑定，可考虑不可变绑定 `my $line := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 2,
+      "file": "lib/Reku/Fix.rakumod",
+      "msg": "`$ls` 声明后从未重绑定，可考虑不可变绑定 `my $ls := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Fix.rakumod",
+      "msg": "`$is-class` 声明后从未重绑定，可考虑不可变绑定 `my $is-class := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 2,
+      "file": "lib/Reku/Fix.rakumod",
+      "msg": "`$from` 声明后从未重绑定，可考虑不可变绑定 `my $from := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 2,
+      "file": "lib/Reku/Fix.rakumod",
+      "msg": "`$to` 声明后从未重绑定，可考虑不可变绑定 `my $to := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Fix.rakumod",
+      "msg": "`$repl` 声明后从未重绑定，可考虑不可变绑定 `my $repl := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 2,
+      "file": "lib/Reku/Fix.rakumod",
+      "msg": "`$rule` 声明后从未重绑定，可考虑不可变绑定 `my $rule := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 2,
+      "file": "lib/Reku/Fix.rakumod",
+      "msg": "`$msg` 声明后从未重绑定，可考虑不可变绑定 `my $msg := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Fix.rakumod",
+      "msg": "`$ch` 声明后从未重绑定，可考虑不可变绑定 `my $ch := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Fix.rakumod",
+      "msg": "`$nl` 声明后从未重绑定，可考虑不可变绑定 `my $nl := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Fix.rakumod",
+      "msg": "`$le` 声明后从未重绑定，可考虑不可变绑定 `my $le := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Fix.rakumod",
+      "msg": "`$prefix` 声明后从未重绑定，可考虑不可变绑定 `my $prefix := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Fix.rakumod",
+      "msg": "`$suffix` 声明后从未重绑定，可考虑不可变绑定 `my $suffix := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Fix.rakumod",
+      "msg": "`$prefix-ok` 声明后从未重绑定，可考虑不可变绑定 `my $prefix-ok := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Fix.rakumod",
+      "msg": "`$suffix-ok` 声明后从未重绑定，可考虑不可变绑定 `my $suffix-ok := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Fix.rakumod",
+      "msg": "`$del-to` 声明后从未重绑定，可考虑不可变绑定 `my $del-to := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 5,
+      "file": "lib/Reku/Fix.rakumod",
+      "msg": "`$t` 声明后从未重绑定，可考虑不可变绑定 `my $t := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Fix.rakumod",
+      "msg": "`$text` 声明后从未重绑定，可考虑不可变绑定 `my $text := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Fix.rakumod",
+      "msg": "`$ot` 声明后从未重绑定，可考虑不可变绑定 `my $ot := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Fix.rakumod",
+      "msg": "`$ex` 声明后从未重绑定，可考虑不可变绑定 `my $ex := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Fix.rakumod",
+      "msg": "`$rel` 声明后从未重绑定，可考虑不可变绑定 `my $rel := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 2,
+      "file": "lib/Reku/Fix.rakumod",
+      "msg": "`$f` 声明后从未重绑定，可考虑不可变绑定 `my $f := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Fix.rakumod",
+      "msg": "`$ofrom` 声明后从未重绑定，可考虑不可变绑定 `my $ofrom := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Fix.rakumod",
+      "msg": "`$oto` 声明后从未重绑定，可考虑不可变绑定 `my $oto := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Fix.rakumod",
+      "msg": "`$span` 声明后从未重绑定，可考虑不可变绑定 `my $span := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Fix.rakumod",
+      "msg": "`$idx` 声明后从未重绑定，可考虑不可变绑定 `my $idx := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Fix.rakumod",
+      "msg": "`$after` 声明后从未重绑定，可考虑不可变绑定 `my $after := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Fix.rakumod",
+      "msg": "`$next` 声明后从未重绑定，可考虑不可变绑定 `my $next := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Fix.rakumod",
+      "msg": "`$col` 声明后从未重绑定，可考虑不可变绑定 `my $col := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Fix.rakumod",
+      "msg": "`$op-from` 声明后从未重绑定，可考虑不可变绑定 `my $op-from := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Fix.rakumod",
+      "msg": "`$mfile` 声明后从未重绑定，可考虑不可变绑定 `my $mfile := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Fix.rakumod",
+      "msg": "`$ck` 声明后从未重绑定，可考虑不可变绑定 `my $ck := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Fix.rakumod",
+      "msg": "`$key` 声明后从未重绑定，可考虑不可变绑定 `my $key := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Fix.rakumod",
+      "msg": "`$p` 声明后从未重绑定，可考虑不可变绑定 `my $p := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 2,
+      "file": "lib/Reku/Fix.rakumod",
+      "msg": "`$k` 声明后从未重绑定，可考虑不可变绑定 `my $k := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Fix.rakumod",
+      "msg": "`$apply-review` 声明后从未重绑定，可考虑不可变绑定 `my $apply-review := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Fix.rakumod",
+      "msg": "`$plan` 声明后从未重绑定，可考虑不可变绑定 `my $plan := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Fix.rakumod",
+      "msg": "`$changed` 声明后从未重绑定，可考虑不可变绑定 `my $changed := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Fix.rakumod",
+      "msg": "`$fix-res` 声明后从未重绑定，可考虑不可变绑定 `my $fix-res := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Fix.rakumod",
+      "msg": "`$skipped-n` 声明后从未重绑定，可考虑不可变绑定 `my $skipped-n := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Fix.rakumod",
+      "msg": "`$after-f` 声明后从未重绑定，可考虑不可变绑定 `my $after-f := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Fix.rakumod",
+      "msg": "`$parse-err-after` 声明后从未重绑定，可考虑不可变绑定 `my $parse-err-after := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Fix.rakumod",
+      "msg": "`$no-new` 声明后从未重绑定，可考虑不可变绑定 `my $no-new := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Fix.rakumod",
+      "msg": "`$left` 声明后从未重绑定，可考虑不可变绑定 `my $left := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Fix.rakumod",
+      "msg": "`$expect-max` 声明后从未重绑定，可考虑不可变绑定 `my $expect-max := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Fix.rakumod",
+      "msg": "`$replan` 声明后从未重绑定，可考虑不可变绑定 `my $replan := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Fix.rakumod",
+      "msg": "`$lint-ok` 声明后从未重绑定，可考虑不可变绑定 `my $lint-ok := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Fix.rakumod",
+      "msg": "`$all-ok` 声明后从未重绑定，可考虑不可变绑定 `my $all-ok := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
       "file": "lib/Reku/Fmt.rakumod",
       "msg": "`$v` 声明后从未重绑定，可考虑不可变绑定 `my $v := …`（hint：请人工确认没有 rw 传参依赖它）",
       "rule": "prefer-bind"
+    },
+    {
+      "count": 2,
+      "file": "lib/Reku/Fmt.rakumod",
+      "msg": "`$up` 声明后从未重绑定，可考虑不可变绑定 `my $up := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Fmt.rakumod",
+      "msg": "`$proj-lib` 用 := 不可变绑定后又被改写 —— 运行时必现 “Cannot modify an immutable …”（改回 = 或去掉改写）",
+      "rule": "bind-then-write"
     },
     {
       "count": 2,
@@ -253,7 +1327,7 @@
       "rule": "prefer-bind"
     },
     {
-      "count": 1,
+      "count": 2,
       "file": "lib/Reku/Lint.rakumod",
       "msg": "`$mname` 声明后从未重绑定，可考虑不可变绑定 `my $mname := …`（hint：请人工确认没有 rw 传参依赖它）",
       "rule": "prefer-bind"
@@ -273,8 +1347,20 @@
     {
       "count": 1,
       "file": "lib/Reku/Lint.rakumod",
+      "msg": "`$mn` 声明后从未重绑定，可考虑不可变绑定 `my $mn := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Lint.rakumod",
       "msg": "`$r` 声明后从未重绑定，可考虑不可变绑定 `my $r := …`（hint：请人工确认没有 rw 传参依赖它）",
       "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Lint.rakumod",
+      "msg": "`$proj-lib` 用 := 不可变绑定后又被改写 —— 运行时必现 “Cannot modify an immutable …”（改回 = 或去掉改写）",
+      "rule": "bind-then-write"
     },
     {
       "count": 1,
@@ -284,8 +1370,188 @@
     },
     {
       "count": 1,
+      "file": "lib/Reku/Migrate.rakumod",
+      "msg": "`$line` 声明后从未重绑定，可考虑不可变绑定 `my $line := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Migrate.rakumod",
+      "msg": "`$lf` 声明后从未重绑定，可考虑不可变绑定 `my $lf := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Migrate.rakumod",
+      "msg": "`$crlf` 声明后从未重绑定，可考虑不可变绑定 `my $crlf := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Migrate.rakumod",
+      "msg": "`$ls` 声明后从未重绑定，可考虑不可变绑定 `my $ls := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Migrate.rakumod",
+      "msg": "`$span` 声明后从未重绑定，可考虑不可变绑定 `my $span := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Migrate.rakumod",
+      "msg": "`$idx` 声明后从未重绑定，可考虑不可变绑定 `my $idx := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 2,
+      "file": "lib/Reku/Migrate.rakumod",
+      "msg": "`$after` 声明后从未重绑定，可考虑不可变绑定 `my $after := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Migrate.rakumod",
+      "msg": "`$is-nl` 声明后从未重绑定，可考虑不可变绑定 `my $is-nl := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Migrate.rakumod",
+      "msg": "`$ln` 声明后从未重绑定，可考虑不可变绑定 `my $ln := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 3,
+      "file": "lib/Reku/Migrate.rakumod",
+      "msg": "`$col` 声明后从未重绑定，可考虑不可变绑定 `my $col := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 2,
+      "file": "lib/Reku/Migrate.rakumod",
+      "msg": "`$from` 声明后从未重绑定，可考虑不可变绑定 `my $from := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 2,
+      "file": "lib/Reku/Migrate.rakumod",
+      "msg": "`$to` 声明后从未重绑定，可考虑不可变绑定 `my $to := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Migrate.rakumod",
+      "msg": "`$nm` 声明后从未重绑定，可考虑不可变绑定 `my $nm := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Migrate.rakumod",
+      "msg": "`$before` 声明后从未重绑定，可考虑不可变绑定 `my $before := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Migrate.rakumod",
+      "msg": "`$fname` 声明后从未重绑定，可考虑不可变绑定 `my $fname := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Migrate.rakumod",
+      "msg": "`$has-named` 声明后从未重绑定，可考虑不可变绑定 `my $has-named := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Migrate.rakumod",
+      "msg": "`$af` 声明后从未重绑定，可考虑不可变绑定 `my $af := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Migrate.rakumod",
+      "msg": "`$at` 声明后从未重绑定，可考虑不可变绑定 `my $at := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Migrate.rakumod",
+      "msg": "`$arg-text` 声明后从未重绑定，可考虑不可变绑定 `my $arg-text := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Migrate.rakumod",
+      "msg": "`$meth` 声明后从未重绑定，可考虑不可变绑定 `my $meth := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Migrate.rakumod",
+      "msg": "`$repl` 声明后从未重绑定，可考虑不可变绑定 `my $repl := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Migrate.rakumod",
+      "msg": "`$parse-ok` 声明后从未重绑定，可考虑不可变绑定 `my $parse-ok := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Migrate.rakumod",
+      "msg": "`$doc` 声明后从未重绑定，可考虑不可变绑定 `my $doc := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Migrate.rakumod",
+      "msg": "`$mn` 声明后从未重绑定，可考虑不可变绑定 `my $mn := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Migrate.rakumod",
+      "msg": "`$found` 声明后从未重绑定，可考虑不可变绑定 `my $found := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Migrate.rakumod",
+      "msg": "`$s` 声明后从未重绑定，可考虑不可变绑定 `my $s := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Migrate.rakumod",
+      "msg": "`$has-edit` 声明后从未重绑定，可考虑不可变绑定 `my $has-edit := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Migrate.rakumod",
+      "msg": "`$fix` 声明后从未重绑定，可考虑不可变绑定 `my $fix := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
       "file": "lib/Reku/Parse.rakumod",
       "msg": "`$ast` 声明后从未重绑定，可考虑不可变绑定 `my $ast := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Parse.rakumod",
+      "msg": "`$tail` 声明后从未重绑定，可考虑不可变绑定 `my $tail := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 2,
+      "file": "lib/Reku/Parse.rakumod",
+      "msg": "`$parent-name` 声明后从未重绑定，可考虑不可变绑定 `my $parent-name := …`（hint：请人工确认没有 rw 传参依赖它）",
       "rule": "prefer-bind"
     },
     {
@@ -339,12 +1605,6 @@
     {
       "count": 1,
       "file": "lib/Reku/Parse.rakumod",
-      "msg": "`$parent-name` 声明后从未重绑定，可考虑不可变绑定 `my $parent-name := …`（hint：请人工确认没有 rw 传参依赖它）",
-      "rule": "prefer-bind"
-    },
-    {
-      "count": 1,
-      "file": "lib/Reku/Parse.rakumod",
       "msg": "`$s` 声明后从未重绑定，可考虑不可变绑定 `my $s := …`（hint：请人工确认没有 rw 传参依赖它）",
       "rule": "prefer-bind"
     },
@@ -352,6 +1612,234 @@
       "count": 1,
       "file": "lib/Reku/Parse.rakumod",
       "msg": "`$foreign` 声明后从未重绑定，可考虑不可变绑定 `my $foreign := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Reach.rakumod",
+      "msg": "`$mod` 声明后从未重绑定，可考虑不可变绑定 `my $mod := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Rename.rakumod",
+      "msg": "未使用的 use: Reku::SourceFiles（本地模块；挖掉 use 行后的全文里未见其类型名或导出符号）",
+      "rule": "unused-use"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Rename.rakumod",
+      "msg": "`$span` 声明后从未重绑定，可考虑不可变绑定 `my $span := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Rename.rakumod",
+      "msg": "`$idx` 声明后从未重绑定，可考虑不可变绑定 `my $idx := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Rename.rakumod",
+      "msg": "`$before` 声明后从未重绑定，可考虑不可变绑定 `my $before := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Rename.rakumod",
+      "msg": "`$after` 声明后从未重绑定，可考虑不可变绑定 `my $after := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Rename.rakumod",
+      "msg": "`$ok-before` 声明后从未重绑定，可考虑不可变绑定 `my $ok-before := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Rename.rakumod",
+      "msg": "`$ok-after` 声明后从未重绑定，可考虑不可变绑定 `my $ok-after := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Rename.rakumod",
+      "msg": "`$parent` 声明后从未重绑定，可考虑不可变绑定 `my $parent := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Rename.rakumod",
+      "msg": "`$content` 声明后从未重绑定，可考虑不可变绑定 `my $content := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Rename.rakumod",
+      "msg": "`$reku-lib` 声明后从未重绑定，可考虑不可变绑定 `my $reku-lib := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Rename.rakumod",
+      "msg": "`$j` 声明后从未重绑定，可考虑不可变绑定 `my $j := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Rename.rakumod",
+      "msg": "`$detail` 声明后从未重绑定，可考虑不可变绑定 `my $detail := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Rename.rakumod",
+      "msg": "`$root-io` 声明后从未重绑定，可考虑不可变绑定 `my $root-io := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Rename.rakumod",
+      "msg": "`$is-var` 声明后从未重绑定，可考虑不可变绑定 `my $is-var := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Rename.rakumod",
+      "msg": "`$oname` 声明后从未重绑定，可考虑不可变绑定 `my $oname := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Rename.rakumod",
+      "msg": "`$scan` 声明后从未重绑定，可考虑不可变绑定 `my $scan := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Rename.rakumod",
+      "msg": "`$symbol-kind` 声明后从未重绑定，可考虑不可变绑定 `my $symbol-kind := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Rename.rakumod",
+      "msg": "`$key` 声明后从未重绑定，可考虑不可变绑定 `my $key := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Rename.rakumod",
+      "msg": "`$nm` 声明后从未重绑定，可考虑不可变绑定 `my $nm := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Rename.rakumod",
+      "msg": "`$scope` 声明后从未重绑定，可考虑不可变绑定 `my $scope := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Rename.rakumod",
+      "msg": "`$dynamic` 声明后从未重绑定，可考虑不可变绑定 `my $dynamic := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Rename.rakumod",
+      "msg": "`$tok-pos` 声明后从未重绑定，可考虑不可变绑定 `my $tok-pos := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Rename.rakumod",
+      "msg": "`$decl-file` 声明后从未重绑定，可考虑不可变绑定 `my $decl-file := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Rename.rakumod",
+      "msg": "`$pkg` 声明后从未重绑定，可考虑不可变绑定 `my $pkg := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Rename.rakumod",
+      "msg": "`$qualified` 声明后从未重绑定，可考虑不可变绑定 `my $qualified := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Rename.rakumod",
+      "msg": "`$new-qualified` 声明后从未重绑定，可考虑不可变绑定 `my $new-qualified := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Rename.rakumod",
+      "msg": "`$ep` 声明后从未重绑定，可考虑不可变绑定 `my $ep := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Rename.rakumod",
+      "msg": "`$is-default-export` 声明后从未重绑定，可考虑不可变绑定 `my $is-default-export := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Rename.rakumod",
+      "msg": "`$qualified-old` 声明后从未重绑定，可考虑不可变绑定 `my $qualified-old := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Rename.rakumod",
+      "msg": "`$rkind` 声明后从未重绑定，可考虑不可变绑定 `my $rkind := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Rename.rakumod",
+      "msg": "`$rfile` 声明后从未重绑定，可考虑不可变绑定 `my $rfile := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Rename.rakumod",
+      "msg": "`$rname` 声明后从未重绑定，可考虑不可变绑定 `my $rname := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 2,
+      "file": "lib/Reku/Rename.rakumod",
+      "msg": "`$txt` 声明后从未重绑定，可考虑不可变绑定 `my $txt := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 2,
+      "file": "lib/Reku/Rename.rakumod",
+      "msg": "`$to` 声明后从未重绑定，可考虑不可变绑定 `my $to := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 2,
+      "file": "lib/Reku/Rename.rakumod",
+      "msg": "`$from` 声明后从未重绑定，可考虑不可变绑定 `my $from := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Rename.rakumod",
+      "msg": "`$vname` 声明后从未重绑定，可考虑不可变绑定 `my $vname := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Rename.rakumod",
+      "msg": "`$ok` 声明后从未重绑定，可考虑不可变绑定 `my $ok := …`（hint：请人工确认没有 rw 传参依赖它）",
       "rule": "prefer-bind"
     },
     {
@@ -411,12 +1899,6 @@
     {
       "count": 1,
       "file": "lib/Reku/Stubs.rakumod",
-      "msg": "`$mname` 声明后从未重绑定，可考虑不可变绑定 `my $mname := …`（hint：请人工确认没有 rw 传参依赖它）",
-      "rule": "prefer-bind"
-    },
-    {
-      "count": 1,
-      "file": "lib/Reku/Stubs.rakumod",
       "msg": "`$multi` 声明后从未重绑定，可考虑不可变绑定 `my $multi := …`（hint：请人工确认没有 rw 传参依赖它）",
       "rule": "prefer-bind"
     },
@@ -448,12 +1930,6 @@
       "count": 3,
       "file": "lib/Reku/Types.rakumod",
       "msg": "`$ok` 声明后从未重绑定，可考虑不可变绑定 `my $ok := …`（hint：请人工确认没有 rw 传参依赖它）",
-      "rule": "prefer-bind"
-    },
-    {
-      "count": 1,
-      "file": "lib/Reku/Types.rakumod",
-      "msg": "`$pname` 声明后从未重绑定，可考虑不可变绑定 `my $pname := …`（hint：请人工确认没有 rw 传参依赖它）",
       "rule": "prefer-bind"
     },
     {
@@ -494,8 +1970,206 @@
     },
     {
       "count": 1,
-      "file": "lib/Reku/Types.rakumod",
-      "msg": "`$p` 声明后从未重绑定，可考虑不可变绑定 `my $p := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "file": "lib/Reku/TypesFork.rakumod",
+      "msg": "`$proj-lib` 用 := 不可变绑定后又被改写 —— 运行时必现 “Cannot modify an immutable …”（改回 = 或去掉改写）",
+      "rule": "bind-then-write"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Workspace.rakumod",
+      "msg": "`$line` 声明后从未重绑定，可考虑不可变绑定 `my $line := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Workspace.rakumod",
+      "msg": "`$lf` 声明后从未重绑定，可考虑不可变绑定 `my $lf := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Workspace.rakumod",
+      "msg": "`$crlf` 声明后从未重绑定，可考虑不可变绑定 `my $crlf := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Workspace.rakumod",
+      "msg": "`$ls` 声明后从未重绑定，可考虑不可变绑定 `my $ls := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Workspace.rakumod",
+      "msg": "`$span` 声明后从未重绑定，可考虑不可变绑定 `my $span := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Workspace.rakumod",
+      "msg": "`$idx` 声明后从未重绑定，可考虑不可变绑定 `my $idx := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Workspace.rakumod",
+      "msg": "`$before` 声明后从未重绑定，可考虑不可变绑定 `my $before := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Workspace.rakumod",
+      "msg": "`$after` 声明后从未重绑定，可考虑不可变绑定 `my $after := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Workspace.rakumod",
+      "msg": "`$ok-before` 声明后从未重绑定，可考虑不可变绑定 `my $ok-before := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Workspace.rakumod",
+      "msg": "`$ok-after` 声明后从未重绑定，可考虑不可变绑定 `my $ok-after := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 2,
+      "file": "lib/Reku/Workspace.rakumod",
+      "msg": "`$t` 声明后从未重绑定，可考虑不可变绑定 `my $t := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 2,
+      "file": "lib/Reku/Workspace.rakumod",
+      "msg": "`$nm` 声明后从未重绑定，可考虑不可变绑定 `my $nm := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Workspace.rakumod",
+      "msg": "`$parent` 声明后从未重绑定，可考虑不可变绑定 `my $parent := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Workspace.rakumod",
+      "msg": "`$own` 声明后从未重绑定，可考虑不可变绑定 `my $own := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Workspace.rakumod",
+      "msg": "`$txt` 声明后从未重绑定，可考虑不可变绑定 `my $txt := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Workspace.rakumod",
+      "msg": "`$is-file` 声明后从未重绑定，可考虑不可变绑定 `my $is-file := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Workspace.rakumod",
+      "msg": "`$scan-root` 声明后从未重绑定，可考虑不可变绑定 `my $scan-root := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Workspace.rakumod",
+      "msg": "`$abs` 声明后从未重绑定，可考虑不可变绑定 `my $abs := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Workspace.rakumod",
+      "msg": "`$rel` 声明后从未重绑定，可考虑不可变绑定 `my $rel := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Workspace.rakumod",
+      "msg": "`$text` 声明后从未重绑定，可考虑不可变绑定 `my $text := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Workspace.rakumod",
+      "msg": "`$parsed` 声明后从未重绑定，可考虑不可变绑定 `my $parsed := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Workspace.rakumod",
+      "msg": "`$doc` 声明后从未重绑定，可考虑不可变绑定 `my $doc := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 2,
+      "file": "lib/Reku/Workspace.rakumod",
+      "msg": "`$decl-name` 声明后从未重绑定，可考虑不可变绑定 `my $decl-name := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 5,
+      "file": "lib/Reku/Workspace.rakumod",
+      "msg": "`$nr` 声明后从未重绑定，可考虑不可变绑定 `my $nr := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 2,
+      "file": "lib/Reku/Workspace.rakumod",
+      "msg": "`$pkg` 声明后从未重绑定，可考虑不可变绑定 `my $pkg := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 3,
+      "file": "lib/Reku/Workspace.rakumod",
+      "msg": "`$kind` 声明后从未重绑定，可考虑不可变绑定 `my $kind := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Workspace.rakumod",
+      "msg": "`$tok` 声明后从未重绑定，可考虑不可变绑定 `my $tok := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Workspace.rakumod",
+      "msg": "`$from` 声明后从未重绑定，可考虑不可变绑定 `my $from := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Workspace.rakumod",
+      "msg": "`$to` 声明后从未重绑定，可考虑不可变绑定 `my $to := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Workspace.rakumod",
+      "msg": "`$unq` 声明后从未重绑定，可考虑不可变绑定 `my $unq := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Workspace.rakumod",
+      "msg": "`$mname` 声明后从未重绑定，可考虑不可变绑定 `my $mname := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Workspace.rakumod",
+      "msg": "`$vname` 声明后从未重绑定，可考虑不可变绑定 `my $vname := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 2,
+      "file": "lib/Reku/Workspace.rakumod",
+      "msg": "`$mod` 声明后从未重绑定，可考虑不可变绑定 `my $mod := …`（hint：请人工确认没有 rw 传参依赖它）",
       "rule": "prefer-bind"
     },
     {
@@ -517,6 +2191,12 @@
       "rule": "prefer-bind"
     },
     {
+      "count": 1,
+      "file": "t/01-basic.rakutest",
+      "msg": "`$self-src` 声明后从未重绑定，可考虑不可变绑定 `my $self-src := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
       "count": 12,
       "file": "t/02-types.rakutest",
       "msg": "`$src` 声明后从未重绑定，可考虑不可变绑定 `my $src := …`（hint：请人工确认没有 rw 传参依赖它）",
@@ -529,7 +2209,7 @@
       "rule": "prefer-bind"
     },
     {
-      "count": 11,
+      "count": 17,
       "file": "t/03-check.rakutest",
       "msg": "`$src` 声明后从未重绑定，可考虑不可变绑定 `my $src := …`（hint：请人工确认没有 rw 传参依赖它）",
       "rule": "prefer-bind"
@@ -538,6 +2218,18 @@
       "count": 2,
       "file": "t/03-check.rakutest",
       "msg": "`$src2` 声明后从未重绑定，可考虑不可变绑定 `my $src2 := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/03-check.rakutest",
+      "msg": "`$self-src` 声明后从未重绑定，可考虑不可变绑定 `my $self-src := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/03-check.rakutest",
+      "msg": "`$ok` 声明后从未重绑定，可考虑不可变绑定 `my $ok := …`（hint：请人工确认没有 rw 传参依赖它）",
       "rule": "prefer-bind"
     },
     {
@@ -662,6 +2354,948 @@
     },
     {
       "count": 1,
+      "file": "t/12-fmt-reparse.rakutest",
+      "msg": "`$broker` 声明后从未重绑定，可考虑不可变绑定 `my $broker := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/12-fmt-reparse.rakutest",
+      "msg": "`$messy` 声明后从未重绑定，可考虑不可变绑定 `my $messy := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/12-fmt-reparse.rakutest",
+      "msg": "`$src2` 声明后从未重绑定，可考虑不可变绑定 `my $src2 := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/12-fmt-reparse.rakutest",
+      "msg": "`$src3` 声明后从未重绑定，可考虑不可变绑定 `my $src3 := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/12-fmt-reparse.rakutest",
+      "msg": "`$cleaned` 声明后从未重绑定，可考虑不可变绑定 `my $cleaned := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/12-fmt-reparse.rakutest",
+      "msg": "`$file` 声明后从未重绑定，可考虑不可变绑定 `my $file := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/12-fmt-reparse.rakutest",
+      "msg": "`$code` 声明后从未重绑定，可考虑不可变绑定 `my $code := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/12-fmt-reparse.rakutest",
+      "msg": "`$out` 声明后从未重绑定，可考虑不可变绑定 `my $out := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/12-fmt-reparse.rakutest",
+      "msg": "`$err` 声明后从未重绑定，可考虑不可变绑定 `my $err := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/13-contracts.rakutest",
+      "msg": "`$res` 声明后从未重绑定，可考虑不可变绑定 `my $res := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 5,
+      "file": "t/14-edit.rakutest",
+      "msg": "`$text` 声明后从未重绑定，可考虑不可变绑定 `my $text := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/14-edit.rakutest",
+      "msg": "`$from` 声明后从未重绑定，可考虑不可变绑定 `my $from := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/14-edit.rakutest",
+      "msg": "`$bom` 声明后从未重绑定，可考虑不可变绑定 `my $bom := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 7,
+      "file": "t/15-fix.rakutest",
+      "msg": "`$r2` 声明后从未重绑定，可考虑不可变绑定 `my $r2 := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 7,
+      "file": "t/15-fix.rakutest",
+      "msg": "`$src` 声明后从未重绑定，可考虑不可变绑定 `my $src := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/15-fix.rakutest",
+      "msg": "`$name` 声明后从未重绑定，可考虑不可变绑定 `my $name := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/15-fix.rakutest",
+      "msg": "`$inline` 声明后从未重绑定，可考虑不可变绑定 `my $inline := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/15-fix.rakutest",
+      "msg": "`$ri` 声明后从未重绑定，可考虑不可变绑定 `my $ri := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/15-fix.rakutest",
+      "msg": "`$ptr1` 声明后从未重绑定，可考虑不可变绑定 `my $ptr1 := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/15-fix.rakutest",
+      "msg": "`$ptr2` 声明后从未重绑定，可考虑不可变绑定 `my $ptr2 := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/15-fix.rakutest",
+      "msg": "`$ptr3` 声明后从未重绑定，可考虑不可变绑定 `my $ptr3 := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 2,
+      "file": "t/15-fix.rakutest",
+      "msg": "`$r3` 声明后从未重绑定，可考虑不可变绑定 `my $r3 := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 2,
+      "file": "t/15-fix.rakutest",
+      "msg": "`$r2b` 声明后从未重绑定，可考虑不可变绑定 `my $r2b := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/15-fix.rakutest",
+      "msg": "`$custom-perl` 声明后从未重绑定，可考虑不可变绑定 `my $custom-perl := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/15-fix.rakutest",
+      "msg": "`$pvt1` 声明后从未重绑定，可考虑不可变绑定 `my $pvt1 := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/15-fix.rakutest",
+      "msg": "`$pvt2` 声明后从未重绑定，可考虑不可变绑定 `my $pvt2 := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/15-fix.rakutest",
+      "msg": "`$pvt3` 声明后从未重绑定，可考虑不可变绑定 `my $pvt3 := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/15-fix.rakutest",
+      "msg": "`$bom` 声明后从未重绑定，可考虑不可变绑定 `my $bom := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/15-fix.rakutest",
+      "msg": "`$bj` 声明后从未重绑定，可考虑不可变绑定 `my $bj := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/15-fix.rakutest",
+      "msg": "`$j2` 声明后从未重绑定，可考虑不可变绑定 `my $j2 := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 10,
+      "file": "t/16-migrate.rakutest",
+      "msg": "`$src` 声明后从未重绑定，可考虑不可变绑定 `my $src := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 9,
+      "file": "t/16-migrate.rakutest",
+      "msg": "`$f` 声明后从未重绑定，可考虑不可变绑定 `my $f := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 5,
+      "file": "t/16-migrate.rakutest",
+      "msg": "`$m` 声明后从未重绑定，可考虑不可变绑定 `my $m := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 3,
+      "file": "t/16-migrate.rakutest",
+      "msg": "`$m2` 声明后从未重绑定，可考虑不可变绑定 `my $m2 := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/16-migrate.rakutest",
+      "msg": "`$macro-src` 声明后从未重绑定，可考虑不可变绑定 `my $macro-src := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/16-migrate.rakutest",
+      "msg": "`$fr` 声明后从未重绑定，可考虑不可变绑定 `my $fr := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/16-migrate.rakutest",
+      "msg": "`$fe` 声明后从未重绑定，可考虑不可变绑定 `my $fe := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/16-migrate.rakutest",
+      "msg": "`$comment-src` 声明后从未重绑定，可考虑不可变绑定 `my $comment-src := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/16-migrate.rakutest",
+      "msg": "`$fc` 声明后从未重绑定，可考虑不可变绑定 `my $fc := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/16-migrate.rakutest",
+      "msg": "`$safe-src` 声明后从未重绑定，可考虑不可变绑定 `my $safe-src := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/16-migrate.rakutest",
+      "msg": "`$fs` 声明后从未重绑定，可考虑不可变绑定 `my $fs := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/16-migrate.rakutest",
+      "msg": "`$f2` 声明后从未重绑定，可考虑不可变绑定 `my $f2 := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/16-migrate.rakutest",
+      "msg": "`$f3` 声明后从未重绑定，可考虑不可变绑定 `my $f3 := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/16-migrate.rakutest",
+      "msg": "`$mu` 声明后从未重绑定，可考虑不可变绑定 `my $mu := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/16-migrate.rakutest",
+      "msg": "`$mu2` 声明后从未重绑定，可考虑不可变绑定 `my $mu2 := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/16-migrate.rakutest",
+      "msg": "`$ms` 声明后从未重绑定，可考虑不可变绑定 `my $ms := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/16-migrate.rakutest",
+      "msg": "`$all` 声明后从未重绑定，可考虑不可变绑定 `my $all := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/16-migrate.rakutest",
+      "msg": "`$so` 声明后从未重绑定，可考虑不可变绑定 `my $so := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/16-migrate.rakutest",
+      "msg": "`$one` 声明后从未重绑定，可考虑不可变绑定 `my $one := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 7,
+      "file": "t/16-migrate.rakutest",
+      "msg": "`$j` 声明后从未重绑定，可考虑不可变绑定 `my $j := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/16-migrate.rakutest",
+      "msg": "`$res-app` 声明后从未重绑定，可考虑不可变绑定 `my $res-app := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/16-migrate.rakutest",
+      "msg": "`$res-pm` 声明后从未重绑定，可考虑不可变绑定 `my $res-pm := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/16-migrate.rakutest",
+      "msg": "`$res-clean` 声明后从未重绑定，可考虑不可变绑定 `my $res-clean := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/16-migrate.rakutest",
+      "msg": "`$j2` 声明后从未重绑定，可考虑不可变绑定 `my $j2 := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/16-migrate.rakutest",
+      "msg": "`$bad-res` 声明后从未重绑定，可考虑不可变绑定 `my $bad-res := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 2,
+      "file": "t/17-rename.rakutest",
+      "msg": "`$idx` 声明后从未重绑定，可考虑不可变绑定 `my $idx := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/17-rename.rakutest",
+      "msg": "`$mod` 声明后从未重绑定，可考虑不可变绑定 `my $mod := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/17-rename.rakutest",
+      "msg": "`$exp` 声明后从未重绑定，可考虑不可变绑定 `my $exp := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/17-rename.rakutest",
+      "msg": "`$int` 声明后从未重绑定，可考虑不可变绑定 `my $int := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/17-rename.rakutest",
+      "msg": "`$meth` 声明后从未重绑定，可考虑不可变绑定 `my $meth := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/17-rename.rakutest",
+      "msg": "`$var` 声明后从未重绑定，可考虑不可变绑定 `my $var := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/17-rename.rakutest",
+      "msg": "`$call-exp` 声明后从未重绑定，可考虑不可变绑定 `my $call-exp := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/17-rename.rakutest",
+      "msg": "`$qcall` 声明后从未重绑定，可考虑不可变绑定 `my $qcall := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/17-rename.rakutest",
+      "msg": "`$callable` 声明后从未重绑定，可考虑不可变绑定 `my $callable := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/17-rename.rakutest",
+      "msg": "`$mcall` 声明后从未重绑定，可考虑不可变绑定 `my $mcall := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 3,
+      "file": "t/17-rename.rakutest",
+      "msg": "`$r` 声明后从未重绑定，可考虑不可变绑定 `my $r := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/17-rename.rakutest",
+      "msg": "`$rq` 声明后从未重绑定，可考虑不可变绑定 `my $rq := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/17-rename.rakutest",
+      "msg": "`$conf` 声明后从未重绑定，可考虑不可变绑定 `my $conf := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/17-rename.rakutest",
+      "msg": "`$nf` 声明后从未重绑定，可考虑不可变绑定 `my $nf := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/17-rename.rakutest",
+      "msg": "`$badn` 声明后从未重绑定，可考虑不可变绑定 `my $badn := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/17-rename.rakutest",
+      "msg": "`$same` 声明后从未重绑定，可考虑不可变绑定 `my $same := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/17-rename.rakutest",
+      "msg": "`$bare` 声明后从未重绑定，可考虑不可变绑定 `my $bare := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/17-rename.rakutest",
+      "msg": "`$qual` 声明后从未重绑定，可考虑不可变绑定 `my $qual := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/17-rename.rakutest",
+      "msg": "`$foo` 声明后从未重绑定，可考虑不可变绑定 `my $foo := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/17-rename.rakutest",
+      "msg": "`$other` 声明后从未重绑定，可考虑不可变绑定 `my $other := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/17-rename.rakutest",
+      "msg": "`$app` 声明后从未重绑定，可考虑不可变绑定 `my $app := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 2,
+      "file": "t/17-rename.rakutest",
+      "msg": "`$j` 声明后从未重绑定，可考虑不可变绑定 `my $j := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/18-ast-schema.rakutest",
+      "msg": "`$src` 声明后从未重绑定，可考虑不可变绑定 `my $src := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/18-ast-schema.rakutest",
+      "msg": "`$p` 声明后从未重绑定，可考虑不可变绑定 `my $p := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/18-ast-schema.rakutest",
+      "msg": "`$vx` 声明后从未重绑定，可考虑不可变绑定 `my $vx := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/18-ast-schema.rakutest",
+      "msg": "`$str` 声明后从未重绑定，可考虑不可变绑定 `my $str := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/18-ast-schema.rakutest",
+      "msg": "`$assign` 声明后从未重绑定，可考虑不可变绑定 `my $assign := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/18-ast-schema.rakutest",
+      "msg": "`$call` 声明后从未重绑定，可考虑不可变绑定 `my $call := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/18-ast-schema.rakutest",
+      "msg": "`$par` 声明后从未重绑定，可考虑不可变绑定 `my $par := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/18-ast-schema.rakutest",
+      "msg": "`$par-str` 声明后从未重绑定，可考虑不可变绑定 `my $par-str := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/18-ast-schema.rakutest",
+      "msg": "`$block` 声明后从未重绑定，可考虑不可变绑定 `my $block := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/18-ast-schema.rakutest",
+      "msg": "`$full-span` 声明后从未重绑定，可考虑不可变绑定 `my $full-span := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/18-ast-schema.rakutest",
+      "msg": "`$short-span` 声明后从未重绑定，可考虑不可变绑定 `my $short-span := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/18-ast-schema.rakutest",
+      "msg": "`$hdr` 声明后从未重绑定，可考虑不可变绑定 `my $hdr := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/18-ast-schema.rakutest",
+      "msg": "`$n1` 声明后从未重绑定，可考虑不可变绑定 `my $n1 := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/18-ast-schema.rakutest",
+      "msg": "`$tree` 声明后从未重绑定，可考虑不可变绑定 `my $tree := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 5,
+      "file": "t/19-ast-cli.rakutest",
+      "msg": "`$j` 声明后从未重绑定，可考虑不可变绑定 `my $j := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/19-ast-cli.rakutest",
+      "msg": "`$outfile` 声明后从未重绑定，可考虑不可变绑定 `my $outfile := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/20-ast-query.rakutest",
+      "msg": "`$src` 声明后从未重绑定，可考虑不可变绑定 `my $src := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/20-ast-query.rakutest",
+      "msg": "`$parsed` 声明后从未重绑定，可考虑不可变绑定 `my $parsed := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/20-ast-query.rakutest",
+      "msg": "`$doc` 声明后从未重绑定，可考虑不可变绑定 `my $doc := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/20-ast-query.rakutest",
+      "msg": "`$miss` 声明后从未重绑定，可考虑不可变绑定 `my $miss := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/20-ast-query.rakutest",
+      "msg": "`$by-id` 声明后从未重绑定，可考虑不可变绑定 `my $by-id := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/20-ast-query.rakutest",
+      "msg": "`$by-path` 声明后从未重绑定，可考虑不可变绑定 `my $by-path := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 5,
+      "file": "t/20-ast-query.rakutest",
+      "msg": "`$j` 声明后从未重绑定，可考虑不可变绑定 `my $j := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/21-ast-diff-roundtrip.rakutest",
+      "msg": "`$src-a` 声明后从未重绑定，可考虑不可变绑定 `my $src-a := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/21-ast-diff-roundtrip.rakutest",
+      "msg": "`$src-b` 声明后从未重绑定，可考虑不可变绑定 `my $src-b := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/21-ast-diff-roundtrip.rakutest",
+      "msg": "`$pa` 声明后从未重绑定，可考虑不可变绑定 `my $pa := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/21-ast-diff-roundtrip.rakutest",
+      "msg": "`$pb` 声明后从未重绑定，可考虑不可变绑定 `my $pb := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/21-ast-diff-roundtrip.rakutest",
+      "msg": "`$da` 声明后从未重绑定，可考虑不可变绑定 `my $da := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/21-ast-diff-roundtrip.rakutest",
+      "msg": "`$db` 声明后从未重绑定，可考虑不可变绑定 `my $db := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/21-ast-diff-roundtrip.rakutest",
+      "msg": "`$same` 声明后从未重绑定，可考虑不可变绑定 `my $same := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 2,
+      "file": "t/21-ast-diff-roundtrip.rakutest",
+      "msg": "`$src-c` 声明后从未重绑定，可考虑不可变绑定 `my $src-c := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/21-ast-diff-roundtrip.rakutest",
+      "msg": "`$pc` 声明后从未重绑定，可考虑不可变绑定 `my $pc := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 2,
+      "file": "t/21-ast-diff-roundtrip.rakutest",
+      "msg": "`$dc` 声明后从未重绑定，可考虑不可变绑定 `my $dc := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 2,
+      "file": "t/21-ast-diff-roundtrip.rakutest",
+      "msg": "`$diff` 声明后从未重绑定，可考虑不可变绑定 `my $diff := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/21-ast-diff-roundtrip.rakutest",
+      "msg": "`$s3` 声明后从未重绑定，可考虑不可变绑定 `my $s3 := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/21-ast-diff-roundtrip.rakutest",
+      "msg": "`$p3` 声明后从未重绑定，可考虑不可变绑定 `my $p3 := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/21-ast-diff-roundtrip.rakutest",
+      "msg": "`$d3` 声明后从未重绑定，可考虑不可变绑定 `my $d3 := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/21-ast-diff-roundtrip.rakutest",
+      "msg": "`$rt` 声明后从未重绑定，可考虑不可变绑定 `my $rt := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 3,
+      "file": "t/21-ast-diff-roundtrip.rakutest",
+      "msg": "`$j` 声明后从未重绑定，可考虑不可变绑定 `my $j := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/22-ast-render-errors-reduce.rakutest",
+      "msg": "`$src` 声明后从未重绑定，可考虑不可变绑定 `my $src := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/22-ast-render-errors-reduce.rakutest",
+      "msg": "`$parsed` 声明后从未重绑定，可考虑不可变绑定 `my $parsed := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/22-ast-render-errors-reduce.rakutest",
+      "msg": "`$doc` 声明后从未重绑定，可考虑不可变绑定 `my $doc := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/22-ast-render-errors-reduce.rakutest",
+      "msg": "`$tree` 声明后从未重绑定，可考虑不可变绑定 `my $tree := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/22-ast-render-errors-reduce.rakutest",
+      "msg": "`$dot` 声明后从未重绑定，可考虑不可变绑定 `my $dot := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/22-ast-render-errors-reduce.rakutest",
+      "msg": "`$mm` 声明后从未重绑定，可考虑不可变绑定 `my $mm := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/22-ast-render-errors-reduce.rakutest",
+      "msg": "`$html` 声明后从未重绑定，可考虑不可变绑定 `my $html := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/22-ast-render-errors-reduce.rakutest",
+      "msg": "`$okres` 声明后从未重绑定，可考虑不可变绑定 `my $okres := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/22-ast-render-errors-reduce.rakutest",
+      "msg": "`$bad-src` 声明后从未重绑定，可考虑不可变绑定 `my $bad-src := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/22-ast-render-errors-reduce.rakutest",
+      "msg": "`$multi` 声明后从未重绑定，可考虑不可变绑定 `my $multi := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/22-ast-render-errors-reduce.rakutest",
+      "msg": "`$rr` 声明后从未重绑定，可考虑不可变绑定 `my $rr := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/22-ast-render-errors-reduce.rakutest",
+      "msg": "`$good` 声明后从未重绑定，可考虑不可变绑定 `my $good := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 2,
+      "file": "t/22-ast-render-errors-reduce.rakutest",
+      "msg": "`$j` 声明后从未重绑定，可考虑不可变绑定 `my $j := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 2,
+      "file": "t/23-fix-migrate.rakutest",
+      "msg": "`$src` 声明后从未重绑定，可考虑不可变绑定 `my $src := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/23-fix-migrate.rakutest",
+      "msg": "`$src-at` 声明后从未重绑定，可考虑不可变绑定 `my $src-at := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/23-fix-migrate.rakutest",
+      "msg": "`$res` 声明后从未重绑定，可考虑不可变绑定 `my $res := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 2,
+      "file": "t/23-fix-migrate.rakutest",
+      "msg": "`$bad` 声明后从未重绑定，可考虑不可变绑定 `my $bad := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/23-fix-migrate.rakutest",
+      "msg": "`$f` 声明后从未重绑定，可考虑不可变绑定 `my $f := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/23-fix-migrate.rakutest",
+      "msg": "`$m` 声明后从未重绑定，可考虑不可变绑定 `my $m := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/23-fix-migrate.rakutest",
+      "msg": "`$m2` 声明后从未重绑定，可考虑不可变绑定 `my $m2 := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 2,
+      "file": "t/23-fix-migrate.rakutest",
+      "msg": "`$j` 声明后从未重绑定，可考虑不可变绑定 `my $j := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/24-rename.rakutest",
+      "msg": "`$src` 声明后从未重绑定，可考虑不可变绑定 `my $src := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/24-rename.rakutest",
+      "msg": "`$file` 声明后从未重绑定，可考虑不可变绑定 `my $file := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 2,
+      "file": "t/24-rename.rakutest",
+      "msg": "`$bad` 声明后从未重绑定，可考虑不可变绑定 `my $bad := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/24-rename.rakutest",
+      "msg": "`$bad2` 声明后从未重绑定，可考虑不可变绑定 `my $bad2 := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 2,
+      "file": "t/24-rename.rakutest",
+      "msg": "`$nf` 声明后从未重绑定，可考虑不可变绑定 `my $nf := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/24-rename.rakutest",
+      "msg": "`$amb` 声明后从未重绑定，可考虑不可变绑定 `my $amb := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/24-rename.rakutest",
+      "msg": "`$dyn` 声明后从未重绑定，可考虑不可变绑定 `my $dyn := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/24-rename.rakutest",
+      "msg": "`$rr2` 声明后从未重绑定，可考虑不可变绑定 `my $rr2 := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 3,
+      "file": "t/24-rename.rakutest",
+      "msg": "`$j` 声明后从未重绑定，可考虑不可变绑定 `my $j := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 2,
+      "file": "t/25-deps.rakutest",
+      "msg": "`$j` 声明后从未重绑定，可考虑不可变绑定 `my $j := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/26-ast-finish.rakutest",
+      "msg": "`$promise` 声明后从未重绑定，可考虑不可变绑定 `my $promise := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/26-ast-finish.rakutest",
+      "msg": "`$schema-file` 声明后从未重绑定，可考虑不可变绑定 `my $schema-file := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 2,
+      "file": "t/26-ast-finish.rakutest",
+      "msg": "`$doc` 声明后从未重绑定，可考虑不可变绑定 `my $doc := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/26-ast-finish.rakutest",
+      "msg": "`$stb` 声明后从未重绑定，可考虑不可变绑定 `my $stb := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/26-ast-finish.rakutest",
+      "msg": "`$st` 声明后从未重绑定，可考虑不可变绑定 `my $st := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 8,
+      "file": "t/26-ast-finish.rakutest",
+      "msg": "`$j` 声明后从未重绑定，可考虑不可变绑定 `my $j := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/26-ast-finish.rakutest",
+      "msg": "`$stable` 声明后从未重绑定，可考虑不可变绑定 `my $stable := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 3,
+      "file": "t/26-ast-finish.rakutest",
+      "msg": "`$script` 声明后从未重绑定，可考虑不可变绑定 `my $script := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/26-ast-finish.rakutest",
+      "msg": "`$js` 声明后从未重绑定，可考虑不可变绑定 `my $js := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/26-ast-finish.rakutest",
+      "msg": "`$bad` 声明后从未重绑定，可考虑不可变绑定 `my $bad := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
       "file": "tools/corpus-regress.raku",
       "msg": "`$DRIVER` 声明后从未重绑定，可考虑不可变绑定 `my $DRIVER := …`（hint：请人工确认没有 rw 传参依赖它）",
       "rule": "prefer-bind"
@@ -736,18 +3370,6 @@
       "count": 1,
       "file": "tools/probes/corpus-check.raku",
       "msg": "`$level` 声明后从未重绑定，可考虑不可变绑定 `my $level := …`（hint：请人工确认没有 rw 传参依赖它）",
-      "rule": "prefer-bind"
-    },
-    {
-      "count": 1,
-      "file": "tools/probes/corpus-fmt-idempotent.raku",
-      "msg": "`$text` 声明后从未重绑定，可考虑不可变绑定 `my $text := …`（hint：请人工确认没有 rw 传参依赖它）",
-      "rule": "prefer-bind"
-    },
-    {
-      "count": 1,
-      "file": "tools/probes/corpus-reveal.raku",
-      "msg": "`$text` 声明后从未重绑定，可考虑不可变绑定 `my $text := …`（hint：请人工确认没有 rw 传参依赖它）",
       "rule": "prefer-bind"
     },
     {
@@ -829,6 +3451,6 @@
       "rule": "prefer-bind"
     }
   ],
-  "generated-at": "2026-12-15T02:12:36.550712Z",
+  "generated-at": "2026-12-18T02:44:53.952190Z",
   "version": 1
 }

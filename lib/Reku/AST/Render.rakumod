@@ -76,7 +76,12 @@ our sub render-mermaid($doc --> Str:D) is export {
 }
 
 #| 自包含交互式 HTML 查看器（内联 CSS/JS，无外部网络资源）。
-our sub render-html($doc, Str:D :$title = 'RakuAST', Str:D :$source = '' --> Str:D) is export {
+our sub render-html(
+    $doc,
+    Str:D :$title = 'RakuAST',
+    Str:D :$source = '',
+    --> Str:D
+) is export {
     my Str $json = to-json($doc, :sorted-keys, :!pretty).subst('</', '<\/', :g);
     my Str $src-html = html-escape($source);
     my Str $title-html = html-escape($title);

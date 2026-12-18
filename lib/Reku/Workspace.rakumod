@@ -48,7 +48,13 @@ sub pos-line-col(Str:D $text, Int:D $pos --> Hash:D) {
     %( line => $line + 1, col => $pos - $ls + 1 );
 }
 
-sub find-token-in-range(Str:D $source, Int:D $from, Int:D $to, Str:D $token --> Int) {
+sub find-token-in-range(
+    Str:D $source,
+    Int:D $from,
+    Int:D $to,
+    Str:D $token,
+    --> Int
+) {
     my Str $span = $source.substr($from, $to - $from);
     my Int $pos = 0;
     while (my $idx = $span.index($token, $pos)).defined {

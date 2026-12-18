@@ -8,7 +8,12 @@ use Reku::AST::Diff;
 # =============================================================================
 unit module Reku::AST::Reduce;
 
-our sub predicate-holds(Str:D $code, Str:D :$name = 'reduce.raku', Str:D :$kind = 'parse-error' --> Bool:D) is export {
+our sub predicate-holds(
+    Str:D $code,
+    Str:D :$name = 'reduce.raku',
+    Str:D :$kind = 'parse-error',
+    --> Bool:D
+) is export {
     given $kind {
         when 'parse-error' {
             my $p = try { Reku::Parse::parse($code, :name($name)) };

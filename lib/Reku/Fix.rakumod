@@ -128,7 +128,7 @@ sub edit-record($e, Str:D $text, Str:D $file --> Hash:D) {
         message     => $msg,
         range       => %(
             start => %( line => %start<line>, character => %start<character> ),
-            end   => %( line => %end<line>,   character => %end<character> ),
+            end   => %( line => %end<line>, character => %end<character> ),
         ),
     );
 }
@@ -655,7 +655,7 @@ our sub fix-file(
                 %applied-by-rule{$e.rule} = (%applied-by-rule{$e.rule} // 0) + 1;
             }
             my %before-rule = count-by(@findings, -> $f { ($f<rule> // '').Str });
-            my %after-rule  = count-by(@after-f,  -> $f { ($f<rule> // '').Str });
+            my %after-rule  = count-by(@after-f, -> $f { ($f<rule> // '').Str });
             my Bool $targeted-ok = True;
             for %applied-by-rule.kv -> $rule, $n {
                 my Int $left = (%after-rule{$rule} // 0);

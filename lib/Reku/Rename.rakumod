@@ -59,7 +59,13 @@ sub valid-var-token(Str:D $s --> Bool:D) {
     so $s ~~ /^ <[$@%]> <[.!]>? <[A..Za..z_]> <[A..Za..z0..9_]>* $/;
 }
 
-sub find-token-in-range(Str:D $source, Int:D $from, Int:D $to, Str:D $token --> Int) {
+sub find-token-in-range(
+    Str:D $source,
+    Int:D $from,
+    Int:D $to,
+    Str:D $token,
+    --> Int
+) {
     my Str $span = $source.substr($from, $to - $from);
     my Int $pos = 0;
     while (my $idx = $span.index($token, $pos)).defined {
@@ -135,7 +141,13 @@ sub verify-changed-in-temp($scan, %after-by-abs, @file-results --> Hash:D) {
     %out;
 }
 
-sub error-result(Str:D $msg, Str:D $kind = 'subroutine', Str:D $old = '', Str:D $new = '' --> Hash:D) {
+sub error-result(
+    Str:D $msg,
+    Str:D $kind = 'subroutine',
+    Str:D $old = '',
+    Str:D $new = '',
+    --> Hash:D
+) {
     %(
         schema => 'rakuast-json-1', ok => False, kind => 'rename',
         symbol_kind => $kind, old => $old, new => $new, error => $msg,
@@ -204,7 +216,13 @@ our sub rename-workspace(
     my @edits-all;   # 每个元素 {file, from, to, replacement, kind}
     my Str $symbol-kind = $is-var ?? 'variable' !! 'subroutine';
     my %seen-edit;
-    my sub add-edit(Str:D $file, Int:D $from, Int:D $to, Str:D $repl, Str:D $kind) {
+    my sub add-edit(
+        Str:D $file,
+        Int:D $from,
+        Int:D $to,
+        Str:D $repl,
+        Str:D $kind,
+    ) {
         my Str $key = "{$file}\x1E{$from}\x1E{$to}\x1E{$repl}";
         return if %seen-edit{$key}++;
         @edits-all.push: %( file => $file, from => $from, to => $to,
