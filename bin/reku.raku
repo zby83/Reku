@@ -101,7 +101,8 @@ sub usage(--> Nil) {
                           --strict-all / --baseline / --write-baseline；
                           --no-cache 绕过增量缓存，全量重算）
       reach <入口文件> [目录]  静态可达集清单（入口 → use/require 闭包；
-                          --mode=eval / --json / --out=FILE；Precache M6 用）
+                          --mode=eval / --json / --out=FILE；--profile-suggest
+                          生成 Precache profile/preload 草稿 + 重模块诊断；Precache M6 用）
       files [目录]        列出源文件（与 lint/fmt 同一发现口径；--json 机器可读）
       deps [目录]         项目模块依赖图（modules.deps + reverse_dependencies；--json）
       ast dump <文件|目录> RakuAST 结构视图导出（rakuast-json-1；--format=json /
@@ -156,7 +157,7 @@ sub parse-args(@args --> Hash) {
             :json(False), :mode('eval'), :out(''), :entry(''),
             :format('json'), :compact(False), :span(False),
             :stats(False), :stable-only(False), :with-span(False),
-            :limit(0), :top(20), :forgiving(''),
+            :limit(0), :top(20), :forgiving(''), :profile-suggest(False),
             :kind('parse-error'), :max-seconds(30), :target('6.e'),
             :rules(''), :safe-only(False), :unsafe(False),
             :dry-run(False), :diff(False),
@@ -199,6 +200,7 @@ sub parse-args(@args --> Hash) {
             when '--stats'           { %o<stats> = True; %explicit<stats> = True }
             when '--stable-only'     { %o<stable-only> = True; %explicit<stable-only> = True }
             when '--with-span'       { %o<with-span> = True; %explicit<with-span> = True }
+            when '--profile-suggest' { %o<profile-suggest> = True; %explicit<profile-suggest> = True }
             when /^ '--limit=' (\d+) $/ { %o<limit> = +$0; %explicit<limit> = True }
             when /^ '--top=' (\d+) $/   { %o<top> = +$0; %explicit<top> = True }
             when /^ '--context=' (\d+) $/ { %o<context> = +$0; %explicit<context> = True }
@@ -1715,6 +1717,28 @@ sub cmd-reach(%o --> Int) {
     unless %o<entry>.chars {
         say 'reach 需要入口文件：reku reach <入口> [目录] [--mode=eval] [--json] [--out=FILE]';
         return 2;
+    }
+    if %o<profile-suggest> {
+        my Int $top = %o<limit>.Int > 0 ?? %o<limit>.Int !! 10;
+        my %ps = Reku::Reach::profile-suggest($root, :entry(%o<entry>),
+            :mode(%o<mode>), :jobs(%o<jobs>), :$top);
+        my $json := to-json(%ps, :sorted-keys);
+        %o<out>.IO.spurt($json ~ "\n", :enc('utf8')) if %o<out>.chars;
+        if %o<json> {
+            say $json;
+        }
+        elsif !%o<quiet> {
+            say "==> reku reach --profile-suggest（{%ps<entrypoint>}，mode={%ps<mode>}）";
+            say "  preload " ~ @(%ps<preload>).elems ~ " / reachable {%ps<module_summary><reachable>}"
+              ~ " / unreachable {%ps<module_summary><unreachable>}"
+              ~ "；confidence {%ps<confidence>}";
+            say "  heavy modules (top $top, bytes/lines/reachable):";
+            for @(%ps<heavy_modules>) -> %h {
+                say "    {%h<bytes>}/{%h<lines>}/{%h<reachable> ?? 'yes' !! 'no'}  {%h<module>}  {%h<file>}";
+            }
+            for @(%ps<warnings>) -> $w { say "  warning: {$w}" }
+        }
+        return 0;
     }
     my %r = Reku::Reach::reach($root, :entry(%o<entry>), :mode(%o<mode>),
                                :jobs(%o<jobs>));

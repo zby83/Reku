@@ -1659,6 +1659,30 @@
     {
       "count": 1,
       "file": "lib/Reku/Reach.rakumod",
+      "msg": "`$rio` 声明后从未重绑定，可考虑不可变绑定 `my $rio := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Reach.rakumod",
+      "msg": "`$bytes` 声明后从未重绑定，可考虑不可变绑定 `my $bytes := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Reach.rakumod",
+      "msg": "`$is-reach` 声明后从未重绑定，可考虑不可变绑定 `my $is-reach := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Reach.rakumod",
+      "msg": "`$lim` 声明后从未重绑定，可考虑不可变绑定 `my $lim := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "lib/Reku/Reach.rakumod",
       "msg": "`$mod` 声明后从未重绑定，可考虑不可变绑定 `my $mod := …`（hint：请人工确认没有 rw 传参依赖它）",
       "rule": "prefer-bind"
     },
@@ -3338,6 +3362,24 @@
     },
     {
       "count": 1,
+      "file": "t/27-reach-profile-suggest.rakutest",
+      "msg": "`$big-src` 声明后从未重绑定，可考虑不可变绑定 `my $big-src := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
+      "file": "t/27-reach-profile-suggest.rakutest",
+      "msg": "`$app` 声明后从未重绑定，可考虑不可变绑定 `my $app := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 3,
+      "file": "t/27-reach-profile-suggest.rakutest",
+      "msg": "`$j` 声明后从未重绑定，可考虑不可变绑定 `my $j := …`（hint：请人工确认没有 rw 传参依赖它）",
+      "rule": "prefer-bind"
+    },
+    {
+      "count": 1,
       "file": "tools/corpus-regress.raku",
       "msg": "`$DRIVER` 声明后从未重绑定，可考虑不可变绑定 `my $DRIVER := …`（hint：请人工确认没有 rw 传参依赖它）",
       "rule": "prefer-bind"
@@ -3493,6 +3535,6 @@
       "rule": "prefer-bind"
     }
   ],
-  "generated-at": "2026-12-18T03:21:18.311359Z",
+  "generated-at": "2026-12-18T03:29:41.478572Z",
   "version": 1
 }

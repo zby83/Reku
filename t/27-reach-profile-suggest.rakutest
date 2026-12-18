@@ -1,0 +1,148 @@
+use Test;
+use lib 'lib';
+use JSON::Fast;
+use Reku::Reach;
+
+# v1.17.0 —— `reku reach --profile-suggest`：Precache profile/preload 草稿 + 重模块诊断。
+
+my $raku := $*EXECUTABLE.absolute.Str;
+my $cli := $*PROGRAM.IO.parent.parent.add('bin/reku.raku').absolute.Str;
+my $tmp = $*TMPDIR.add("reku-profile-suggest-{$*PID}-" ~ now.floor);
+$tmp.mkdir;
+END {
+    if $tmp.d {
+        sub rm(IO::Path $d) {
+            for $d.dir -> $c { $c.d ?? rm($c) !! (try $c.unlink) }
+            try $d.rmdir;
+        }
+        rm($tmp);
+    }
+}
+
+sub write-src(IO::Path $base, Str:D $rel, Str:D $code --> IO::Path) {
+    my $f = $base.add($rel);
+    my $dir = $f.parent;
+    my $cur = $base;
+    for $dir.relative($base).Str.subst('\\', '/', :g).split('/') -> $part {
+        next unless $part.chars && $part ne '.';
+        $cur = $cur.add($part);
+        $cur.mkdir unless $cur.d;
+    }
+    $f.spurt($code, :enc('utf8'));
+    $f;
+}
+
+sub run-cli(*@args --> Hash) {
+    my $p = run $raku, $cli, |@args, :out, :err;
+    %( exitcode => $p.exitcode, out => $p.out.slurp(:close), err => $p.err.slurp(:close) );
+}
+
+my $proj = $tmp.add('proj');
+$proj.mkdir;
+write-src($proj, 'lib/Foo.rakumod', q:to/RAKU/);
+unit module Foo;
+our sub foo-val() is export { 1 }
+RAKU
+write-src($proj, 'lib/Bar.rakumod', q:to/RAKU/);
+unit module Bar;
+use Foo;
+our sub bar-val() is export { Foo::foo-val() + 1 }
+RAKU
+# 体积较大的未使用模块（用于重模块诊断排序）
+my Str $big-src = "unit module Big;\n" ~ ("# padding line for size diagnostic\n" x 200)
+    ~ "our sub big-val() is export { 2 }\n";
+write-src($proj, 'lib/Big.rakumod', $big-src);
+my $app = write-src($proj, 'app.raku', q:to/RAKU/);
+use Bar;
+say Bar::bar-val();
+RAKU
+
+# ---------- 1) 库层 profile-suggest ----------
+{
+    my %ps = profile-suggest($proj.absolute.IO, :entry('app.raku'), :top(10));
+    is %ps<schema>, 'reku-profile-suggest-1', 'profile-suggest schema';
+    ok %ps<ok>, 'profile-suggest ok';
+    is %ps<kind>, 'profile-suggest', 'profile-suggest kind';
+    is %ps<entrypoint>, 'app.raku', 'entrypoint=app.raku';
+    is %ps<confidence>, 'certain', 'confidence=certain';
+    is-deeply @(%ps<preload>).List.sort.List, ('Bar', 'Foo').List, 'preload 为可达模块 Foo+Bar';
+    ok !@(%ps<preload>).List.grep({ $_ eq 'Big' }).elems, 'preload 不含未使用模块 Big';
+    is-deeply @(%ps<reachable_modules>).List.sort.List, ('Bar', 'Foo').List, 'reachable_modules';
+    is-deeply @(%ps<unreachable_modules>).List.sort.List, ('Big',).List, 'unreachable_modules';
+    is %ps<profiles_draft><warm>, True, 'profiles_draft.warm=true';
+    is %ps<profiles_draft><isolation>, 'auto', 'profiles_draft.isolation=auto';
+    is-deeply @(%ps<profiles_draft><preload>).List, @(%ps<preload>).List, 'draft preload 与 preload 一致';
+    is %ps<module_summary><total>, 3, 'module_summary.total=3';
+    is %ps<module_summary><reachable>, 2, 'module_summary.reachable=2';
+    is %ps<module_summary><unreachable>, 1, 'module_summary.unreachable=1';
+    ok %ps<module_summary><reachable_bytes> > 0, 'reachable_bytes > 0';
+    my %big = @(%ps<heavy_modules>).first({ .<module> eq 'Big' });
+    ok %big.defined, 'heavy_modules 含 Big';
+    nok %big<reachable>, 'Big reachable=false';
+    is @(%ps<heavy_modules>)[0]<module>, 'Big', 'heavy_modules 按 bytes 降序 Big 居首';
+    ok (%ps<heavy_modules>)[0]<bytes> >= (%ps<heavy_modules>)[1]<bytes>, 'heavy 体积降序';
+    ok @(%ps<warnings>).elems >= 1, '至少一条草稿/人工确认 warning';
+    ok @(%ps<warnings>).grep({ .contains('profiles_draft') }).elems >= 1, 'warning 说明 profiles_draft 仅是草稿';
+}
+{
+    # dynamic require → confidence static-incomplete + warning
+    write-src($tmp, 'dyn/dyn.raku', q:to/RAKU/);
+my $name = 'Foo';
+require ::($name);
+RAKU
+    my %ps = profile-suggest($tmp.add('dyn').absolute.IO, :entry('dyn.raku'));
+    is %ps<confidence>, 'static-incomplete', 'dyn confidence=static-incomplete';
+    ok @(%ps<warnings>).grep({ .contains('static-incomplete') }).elems >= 1,
+        'warning 含 static-incomplete 提示';
+}
+{
+    # compile_time_effects → warning
+    my $eff = $tmp.add('eff');
+    $eff.mkdir;
+    write-src($eff, 'lib/Eff.rakumod', q:to/RAKU/);
+unit module Eff;
+BEGIN { my $x = 1; }
+our sub eff-val() is export { 1 }
+RAKU
+    write-src($eff, 'entry.raku', "use Eff;\nsay Eff::eff-val();\n");
+    my %ps = profile-suggest($eff.absolute.IO, :entry('entry.raku'));
+    ok @(%ps<compile_time_effects>).elems >= 1, 'compile_time_effects 非空';
+    ok @(%ps<warnings>).grep({ .contains('编译期副作用') }).elems >= 1,
+        'warning 提示编译期副作用';
+}
+
+# ---------- 2) CLI --profile-suggest --json / 文本 / --limit ----------
+{
+    my %r = run-cli('reach', $app.Str, $proj.Str, '--profile-suggest', '--json');
+    is %r<exitcode>, 0, 'CLI reach --profile-suggest --json exit 0';
+    my $j = from-json(%r<out>);
+    is $j<schema>, 'reku-profile-suggest-1', 'CLI schema';
+    is-deeply @($j<preload>).List.sort.List, ('Bar', 'Foo').List, 'CLI preload';
+    is $j<heavy_modules>.elems, 3, 'CLI heavy_modules 默认全部 3 个';
+}
+{
+    my %r = run-cli('reach', $app.Str, $proj.Str, '--profile-suggest', '--limit=1', '--json');
+    is %r<exitcode>, 0, 'CLI reach --profile-suggest --limit=1 exit 0';
+    my $j = from-json(%r<out>);
+    is @($j<heavy_modules>).elems, 1, 'CLI --limit=1 只返回 top1 重模块';
+    is @($j<heavy_modules>)[0]<module>, 'Big', 'CLI top1 为 Big';
+}
+{
+    my %r = run-cli('reach', $app.Str, $proj.Str, '--profile-suggest');
+    is %r<exitcode>, 0, 'CLI reach --profile-suggest 文本 exit 0';
+    ok %r<out>.contains('--profile-suggest'), 'CLI 文本含 --profile-suggest 标题';
+    ok %r<out>.contains('preload 2'), 'CLI 文本含 preload 2';
+    ok %r<out>.contains('heavy modules'), 'CLI 文本含 heavy modules';
+    ok %r<out>.contains('Big'), 'CLI 文本含 Big';
+    ok %r<out>.contains('warning:'), 'CLI 文本含 warning';
+}
+{
+    # 非 profile-suggest 的 reach 输出保持原 schema=1 契约
+    my %r = run-cli('reach', $app.Str, $proj.Str, '--json');
+    is %r<exitcode>, 0, 'CLI reach --json exit 0（无 profile-suggest）';
+    my $j = from-json(%r<out>);
+    is $j<schema>, 1, '普通 reach 仍 schema=1';
+    nok $j<preload>.defined, '普通 reach 不含 profile-suggest preload';
+}
+
+done-testing;

@@ -1,5 +1,18 @@
 # Changes
 
+## 1.17.0 - 2026-12-18
+
+- **`reku reach --profile-suggest`：Precache profile/preload 草稿 + 重模块诊断**
+  - 新增 `Reku::Reach::profile-suggest($root, :entry, :mode, :jobs, :top)`，输出 `schema=reku-profile-suggest-1`：
+    - `preload`（静态可达模块列表）+ `profiles_draft`（preload/isolation=auto/warm=true 草稿，明确 note 需作者补 adapter/handler/match/argv）
+    - `reachable_modules` / `unreachable_modules` / `compile_time_effects` / `unresolved` / `confidence`
+    - `heavy_modules`（本地 provides 按字节降序，带 bytes/lines/reachable/file；`--limit=N` 控制 top N，默认 10）
+    - `module_summary`（total/reachable/unreachable/reachable_bytes）
+    - `warnings`（static-incomplete、编译期副作用、草稿人工确认提示）
+  - CLI `reku reach <入口> [目录] --profile-suggest [--limit=N] [--json] [--out=FILE]`；普通 `reach --json` 保持 `schema=1` 契约。
+  - 修复 `Reku::Reach::reach` 对绝对入口路径的处理：当入口在项目根下时归一化为相对路径，CLI 传绝对入口也能正确得到 preload/可达集。
+  - 测试：新增 `t/27-reach-profile-suggest.rakutest`（42 断言：preload/重模块排序/草稿/warning、static-incomplete、编译期副作用、CLI JSON/文本/--limit、普通 reach 兼容）。
+
 ## 1.16.1 - 2026-12-18
 
 - **`reku migrate` 目录批量隔离 + 6.e 生态就绪度扫描报告**

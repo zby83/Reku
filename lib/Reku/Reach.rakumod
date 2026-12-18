@@ -106,7 +106,21 @@ our sub reach(
     my %path-of = $dist.provides-with-paths($root, @provides);
     my %mod-of = %path-of.invert;
 
-    my $entry-rel := $entry.subst('\\', '/', :g).subst(/^ '.' \//, '');
+    my Str $entry-rel;
+    if $entry.IO.is-absolute {
+        my $eio = $entry.IO.absolute.IO;
+        my $rio = $root.absolute.IO;
+        my $rel = try { $eio.relative($rio) };
+        if $rel.defined && !$rel.Str.starts-with('..') {
+            $entry-rel = $rel.Str.subst('\\', '/', :g);
+        }
+        else {
+            $entry-rel = $eio.Str.subst('\\', '/', :g);
+        }
+    }
+    else {
+        $entry-rel = $entry.subst('\\', '/', :g).subst(/^ '.' \//, '');
+    }
     my $entry-io := $entry.IO.is-absolute ?? $entry.IO !! $root.add($entry-rel);
     die "reku reach：入口文件不存在：{$entry}\n" unless $entry-io.f;
 
@@ -198,6 +212,84 @@ our sub reach(
         content_digest       => content-digest($root, %path-of),
         raku_version         => $*RAKU.compiler.version.Str,
         generated_at         => DateTime.now.Str,
+    );
+}
+
+#| 基于 reach + 本地模块体积给出 Precache profile/preload 建议（只读草稿，不写 META6）。
+#| 输出 schema=reku-profile-suggest-1：preload、profiles_draft、heavy_modules、warnings。
+our sub profile-suggest(
+    IO::Path:D $root,
+    Str:D :$entry!,
+    Str:D :$mode = 'eval',
+    Int:D :$jobs = 8,
+    Int:D :$top = 10,
+    --> Hash
+) is export {
+    my %r = reach($root, :$entry, :$mode, :$jobs);
+    my $dist = Reku::Distribution.new;
+    my @provides = $dist.scan-provides($root).List;
+    my %path-of = $dist.provides-with-paths($root, @provides);
+    my %reach = @(%r<reachable_modules>).map({ $_ => True });
+    my @heavy;
+    my Int $reachable-bytes = 0;
+    for %path-of.kv -> $mod, $rel {
+        my $f = $root.add($rel);
+        my Int $bytes = $f.e ?? $f.s !! 0;
+        my Int $lines = 0;
+        if $f.f {
+            my $t = try { $f.slurp(:enc('utf8')) };
+            $lines = $t.defined ?? $t.lines.elems !! 0;
+        }
+        my Bool $is-reach = ?(%reach{$mod} // False);
+        $reachable-bytes += $bytes if $is-reach;
+        @heavy.push: %(
+            module => $mod, file => $rel,
+            bytes => $bytes, lines => $lines,
+            reachable => $is-reach,
+        );
+    }
+    @heavy = @heavy.sort({ $^b<bytes> <=> $^a<bytes> || $^a<module> cmp $^b<module> }).List;
+    my Int $lim = $top > 0 ?? $top !! 0;
+    my @top-heavy = ($lim > 0 && @heavy.elems > $lim)
+        ?? @heavy[0 ..^ $lim].List !! @heavy.List;
+
+    my @warnings;
+    unless (%r<confidence> // '') eq 'certain' {
+        @warnings.push: '静态可达性 confidence=static-incomplete（存在动态 require/解析失败），建议仅作参考，落盘前请人工确认';
+    }
+    if @(%r<compile_time_effects>).elems {
+        @warnings.push: '存在编译期副作用（BEGIN/CHECK/INIT），preload 顺序与副作用需人工确认';
+    }
+    @warnings.push: 'profiles_draft 仅为 preload/isolation/warm 草稿；adapter/handler/match/argv 规则需作者按包补齐后写入 META6';
+
+    my @preload = @(%r<reachable_modules>).List;
+    %(
+        schema               => 'reku-profile-suggest-1',
+        ok                   => True,
+        kind                 => 'profile-suggest',
+        entrypoint           => %r<entrypoint>,
+        root                 => $root.Str,
+        mode                 => %r<mode>,
+        confidence           => %r<confidence>,
+        preload              => @preload,
+        profiles_draft       => %(
+            preload   => @preload,
+            isolation => 'auto',
+            warm      => True,
+            note      => 'draft only; fill adapter/handler/match/argv before writing to META6',
+        ),
+        reachable_modules    => %r<reachable_modules>,
+        unreachable_modules  => %r<unreachable_modules>,
+        compile_time_effects => %r<compile_time_effects>,
+        unresolved           => %r<unresolved>,
+        heavy_modules        => @top-heavy,
+        module_summary       => %(
+            total           => @provides.elems,
+            reachable       => @(%r<reachable_modules>).elems,
+            unreachable     => @(%r<unreachable_modules>).elems,
+            reachable_bytes => $reachable-bytes,
+        ),
+        warnings => @warnings.List,
     );
 }
 
