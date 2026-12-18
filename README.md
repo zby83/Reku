@@ -3,7 +3,7 @@
 **Raku 语言的静态工具集**——解析、检查、格式化、渐进类型检查。
 渐进式路线：100% 保留原生语法，不碰语言核心，只补工具。
 
-**当前版本：1.20.0**（以 `META6.json` 为唯一事实来源）
+**当前版本：1.21.0**（以 `META6.json` 为唯一事实来源）
 
     raku-pm install Reku
 
@@ -81,9 +81,11 @@
   CLI `--severity=error|warning|info` 设最低显示级别（默认 info）
 - **配置文件** `.reku.json`（项目根；CLI 旗标覆盖）：
   `severity`、`types.level`（default/strict/strict-all）、`types.cache`、
-  `lint.baseline`、`fmt.indent`、`fmt.width`
+  `types.cache_dir`、`lint.baseline`、`fmt.indent`、`fmt.width`
 - **增量缓存**：`reku types` 默认按「文件哈希 + 档位 + 版本」复用上次结果
-  （`--no-cache` 绕过），缓存文件 `<项目根>/.reku-cache.json`
+  （`--no-cache` 绕过），缓存文件 `<项目根>/.reku-cache.json`；
+  v1.21.0 支持隔离目录 `--cache-dir=DIR` / `REKU_CACHE_DIR` / `types.cache_dir`
+  （优先级 CLI > env > 配置），缓存文件名带项目根哈希，不写项目根，`--json` 返回 `cache_path`
 
 ## 泛型 v1（v1.3.0）
 

@@ -123,19 +123,43 @@ sub save-cache(IO::Path:D $p, %entries --> Nil) {
              :enc('utf8'));
 }
 
+#| 计算缓存文件路径：显式 :$cache-dir 时把缓存隔离到该目录
+#| （文件名含项目根哈希，多个项目共用同一目录不互撞）；否则默认 $root/.reku-cache.json。
+our sub cache-path-for(
+    IO::Path:D $root,
+    Str:D :$cache-dir = '',
+    --> IO::Path:D
+) is export {
+    return $root.add(CACHE-FILE) unless $cache-dir.chars;
+    my $dir = $cache-dir.IO.absolute.IO;
+    my $key := content-hash($root.absolute.Str.subst('\\', '/', :g));
+    $dir.add('reku-cache-' ~ $key ~ '.json');
+}
+
 #| fork 扫描：@files（IO::Path 列表）+ $root（相对路径基准）→ 每文件结果。
 #| 返回 %( results => List of %( file, ok, diags?, reveal?, error?, skip? ),
-#|         parsed => Int, cached => Int, failed => Int, skipped => Int )
+#|         parsed => Int, cached => Int, failed => Int, skipped => Int,
+#|         cache_path => Str, cache_dir => Str )
 #| :cache 默认开；!cache 时既不读也不写缓存文件（全量重算）。
+#| :cache-dir 非空时缓存写到隔离目录（REKU_CACHE_DIR / --cache-dir 由 CLI 传入），
+#| 不写项目根的 .reku-cache.json。
 our sub scan(
     List:D $files, IO::Path:D $root,
     Str:D :$level = 'default',
     Int:D :$jobs = 8,
     Bool:D :$reveal = True,
     Bool:D :$cache = True,
+    Str:D :$cache-dir = '',
     --> Hash
 ) is export {
-    my $cache-path := $root.add(CACHE-FILE);
+    my $cache-path = $cache ?? cache-path-for($root, :$cache-dir) !! $root.add(CACHE-FILE);
+    if $cache && $cache-dir.chars {
+        my $cdir = $cache-path.parent;
+        unless $cdir.d {
+            try $cdir.mkdir(:parents);
+            die "缓存目录无法创建：$cdir" unless $cdir.d;
+        }
+    }
     my %entries = $cache ?? load-cache($cache-path) !! ();
 
     my @results;
@@ -230,7 +254,9 @@ our sub scan(
     @results = @results.sort({ $^a<file> cmp $^b<file> });
     save-cache($cache-path, %entries) if $cache;
     %( results => @results.List, parsed => $parsed, cached => $cached,
-       failed => $failed, skipped => $skipped )
+       failed => $failed, skipped => $skipped,
+       cache_path => ($cache ?? $cache-path.Str !! ''),
+       cache_dir  => $cache-dir )
 }
 
 # 相对路径展示名（正斜杠归一）。

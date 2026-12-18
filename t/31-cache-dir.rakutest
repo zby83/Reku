@@ -1,0 +1,182 @@
+use Test;
+use lib 'lib';
+use JSON::Fast;
+use Reku::TypesFork;
+
+# v1.21.0: types 增量缓存隔离目录（--cache-dir > REKU_CACHE_DIR > types.cache_dir）。
+
+my $tmp = $*TMPDIR.add("reku-cache-dir-{$*PID}-" ~ now.floor);
+$tmp.mkdir(:parents);
+my $old-env = %*ENV<REKU_CACHE_DIR>;
+END {
+    if $old-env.defined { %*ENV<REKU_CACHE_DIR> = $old-env } else { %*ENV<REKU_CACHE_DIR>:delete }
+    if $tmp.d {
+        sub rm(IO::Path $d) {
+            for $d.dir -> $e { if $e.d { rm($e) } else { try $e.unlink } }
+            try $d.rmdir;
+        }
+        rm($tmp);
+    }
+}
+
+sub mk-proj(Str:D $name --> IO::Path) {
+    my $p = $tmp.add($name);
+    $p.add('lib').mkdir(:parents);
+    $p.add('lib/Foo.rakumod').spurt(q:to/RAKU/, :enc('utf8'));
+unit module Foo;
+our sub x() is export { 1 }
+RAKU
+    $p.add('main.raku').spurt(q:to/RAKU/, :enc('utf8'));
+use Foo;
+say Foo::x();
+RAKU
+    $p;
+}
+
+my $meta := from-json($*PROGRAM.IO.parent.parent.add('META6.json').slurp(:enc('utf8')));
+my Str $meta-version := $meta<version>.Str;
+my Str $raku := $*EXECUTABLE.absolute.Str;
+my Str $cli := $*PROGRAM.IO.parent.parent.add('bin/reku.raku').absolute.Str;
+sub run-cli(*@args --> Hash) {
+    my $p = run $raku, $cli, |@args, :out, :err;
+    %( exitcode => $p.exitcode, out => $p.out.slurp(:close), err => $p.err.slurp(:close) );
+}
+sub check-envelope($j, Str:D $label) {
+    is $j<schema>, 'reku-types-1', "{$label}: schema=reku-types-1";
+    is $j<schema_version>, 1, "{$label}: schema_version=1";
+    is $j<tool><name>, 'Reku', "{$label}: tool.name=Reku";
+    is $j<tool><version>, $meta-version, "{$label}: tool.version=META6";
+    ok $j<ok> ~~ Bool, "{$label}: ok 为 Bool";
+}
+
+my $proj = mk-proj('proj');
+my $proj2 = mk-proj('proj2');
+
+# ---------- 1) CLI --cache-dir：缓存写到隔离目录，不写项目根 ----------
+my Str $cli-dir := $tmp.add('cache-cli').Str;
+{
+    my %r = run-cli('types', $proj.Str, "--cache-dir=$cli-dir", '--json');
+    is %r<exitcode>, 0, '--cache-dir run1 exit 0';
+    my $j = from-json(%r<out>);
+    check-envelope($j, '--cache-dir run1');
+    ok $j<ok>, '--cache-dir run1 ok=true';
+    ok $j<parsed> >= 1, '--cache-dir run1 parsed>=1';
+    is $j<cached>, 0, '--cache-dir run1 cached=0';
+    ok $j<cache_path>.chars, '--cache-dir run1 cache_path 非空';
+    ok $j<cache_path>.starts-with($cli-dir), '--cache-dir run1 cache_path 在隔离目录内';
+    ok $j<cache_path>.IO.e, '--cache-dir run1 缓存文件已写入';
+    nok $proj.add('.reku-cache.json').e, '--cache-dir run1 项目根无 .reku-cache.json';
+
+    my %r2 = run-cli('types', $proj.Str, "--cache-dir=$cli-dir", '--json');
+    is %r2<exitcode>, 0, '--cache-dir run2 exit 0';
+    my $j2 := from-json(%r2<out>);
+    check-envelope($j2, '--cache-dir run2');
+    is $j2<parsed>, 0, '--cache-dir run2 parsed=0（全命中）';
+    ok $j2<cached> >= 2, '--cache-dir run2 cached>=2';
+    is $j2<cache_path>, $j<cache_path>, '--cache-dir run2 缓存路径稳定';
+}
+
+# ---------- 2) 环境变量 REKU_CACHE_DIR ----------
+my Str $env-dir := $tmp.add('cache-env').Str;
+{
+    %*ENV<REKU_CACHE_DIR> = $env-dir;
+    my %r = run-cli('types', $proj.Str, '--json');
+    %*ENV<REKU_CACHE_DIR>:delete;
+    is %r<exitcode>, 0, 'REKU_CACHE_DIR exit 0';
+    my $j = from-json(%r<out>);
+    check-envelope($j, 'REKU_CACHE_DIR');
+    ok $j<ok>, 'REKU_CACHE_DIR ok=true';
+    ok $j<cache_path>.starts-with($env-dir), 'REKU_CACHE_DIR cache_path 在环境变量目录内';
+    ok $j<cache_path>.IO.e, 'REKU_CACHE_DIR 缓存文件存在';
+    nok $proj.add('.reku-cache.json').e, 'REKU_CACHE_DIR 项目根无 .reku-cache.json';
+}
+
+# ---------- 3) CLI --cache-dir 覆盖环境变量 ----------
+my Str $env-dir-b = $tmp.add('cache-env-b').Str;
+my Str $cli-dir-b := $tmp.add('cache-cli-b').Str;
+{
+    %*ENV<REKU_CACHE_DIR> = $env-dir-b;
+    my %r = run-cli('types', $proj.Str, "--cache-dir=$cli-dir-b", '--json');
+    %*ENV<REKU_CACHE_DIR>:delete;
+    is %r<exitcode>, 0, 'CLI>ENV exit 0';
+    my $j = from-json(%r<out>);
+    check-envelope($j, 'CLI>ENV');
+    ok $j<cache_path>.starts-with($cli-dir-b), 'CLI>ENV 用 CLI 目录';
+    ok $j<cache_path>.IO.e, 'CLI>ENV 缓存文件在 CLI 目录';
+    nok $env-dir-b.IO.e, 'CLI>ENV 环境变量目录未被写入';
+}
+
+# ---------- 4) .reku.json types.cache_dir：配置生效，环境变量与 CLI 优先 ----------
+my Str $cfg-dir := $tmp.add('cache-cfg').Str;
+$proj2.add('.reku.json').spurt(
+    to-json(%( types => %( cache_dir => $cfg-dir ) ), :pretty), :enc('utf8'));
+{
+    my %r = run-cli('types', $proj2.Str, '--json');
+    is %r<exitcode>, 0, 'config cache_dir exit 0';
+    my $j = from-json(%r<out>);
+    check-envelope($j, 'config');
+    ok $j<cache_path>.starts-with($cfg-dir), 'config cache_path 在 types.cache_dir 内';
+    ok $j<cache_path>.IO.e, 'config 缓存文件存在';
+    nok $proj2.add('.reku-cache.json').e, 'config 项目根无 .reku-cache.json';
+}
+my Str $env-dir-c := $tmp.add('cache-env-c').Str;
+{
+    %*ENV<REKU_CACHE_DIR> = $env-dir-c;
+    my %r = run-cli('types', $proj2.Str, '--json');
+    %*ENV<REKU_CACHE_DIR>:delete;
+    is %r<exitcode>, 0, 'ENV>config exit 0';
+    my $j = from-json(%r<out>);
+    ok $j<cache_path>.starts-with($env-dir-c), 'ENV>config 用环境变量目录';
+    nok $j<cache_path>.starts-with($cfg-dir), 'ENV>config 不用配置目录';
+}
+my Str $cli-dir-c := $tmp.add('cache-cli-c').Str;
+{
+    %*ENV<REKU_CACHE_DIR> = $env-dir-c;
+    my %r = run-cli('types', $proj2.Str, "--cache-dir=$cli-dir-c", '--json');
+    %*ENV<REKU_CACHE_DIR>:delete;
+    is %r<exitcode>, 0, 'CLI>config exit 0';
+    my $j = from-json(%r<out>);
+    ok $j<cache_path>.starts-with($cli-dir-c), 'CLI>config 用 CLI 目录';
+}
+
+# ---------- 5) --no-cache：即使给 --cache-dir 也不读写 ----------
+my $proj3 = mk-proj('proj3');
+my Str $nocache-dir = $tmp.add('cache-nocache').Str;
+{
+    my %r = run-cli('types', $proj3.Str, '--no-cache', "--cache-dir=$nocache-dir", '--json');
+    is %r<exitcode>, 0, '--no-cache --cache-dir exit 0';
+    my $j = from-json(%r<out>);
+    check-envelope($j, 'no-cache');
+    is $j<cache_path>, '', '--no-cache cache_path 为空';
+    nok $nocache-dir.IO.e, '--no-cache 不创建缓存目录';
+    nok $proj3.add('.reku-cache.json').e, '--no-cache 不写项目根缓存';
+}
+
+# ---------- 6) 同目录多项目不互撞（文件名含项目根哈希） ----------
+{
+    my Str $shared-dir = $tmp.add('cache-shared').Str;
+    my %r3 = run-cli('types', $proj3.Str, "--cache-dir=$shared-dir", '--json');
+    is %r3<exitcode>, 0, 'shared run proj3 exit 0';
+    my $j3 := from-json(%r3<out>);
+    my %r1 = run-cli('types', $proj.Str, "--cache-dir=$shared-dir", '--json');
+    is %r1<exitcode>, 0, 'shared run proj exit 0';
+    my $j1 := from-json(%r1<out>);
+    nok $j3<cache_path> eq $j1<cache_path>, 'shared: 不同项目 cache_path 不同';
+    is $shared-dir.IO.dir.grep({ .f && .basename.starts-with('reku-cache-') && .extension eq 'json' }).elems, 2,
+        'shared: 缓存目录含 2 个项目缓存文件';
+}
+
+# ---------- 7) cache-path-for API ----------
+{
+    my Str $api-dir := $tmp.add('cache-api').Str;
+    my $p1 = Reku::TypesFork::cache-path-for($proj, :cache-dir($api-dir));
+    my $p2 := Reku::TypesFork::cache-path-for($proj, :cache-dir($api-dir));
+    my $p3 := Reku::TypesFork::cache-path-for($proj2, :cache-dir($api-dir));
+    is $p1.Str, $p2.Str, 'cache-path-for 同项目稳定';
+    nok $p1.Str eq $p3.Str, 'cache-path-for 不同项目不同路径';
+    ok $p1.basename.starts-with('reku-cache-') && $p1.extension eq 'json', 'cache-path-for 文件名格式';
+    is Reku::TypesFork::cache-path-for($proj).Str, $proj.add('.reku-cache.json').Str,
+        'cache-path-for 缺省为项目根 .reku-cache.json';
+}
+
+done-testing;

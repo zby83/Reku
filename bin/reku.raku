@@ -110,7 +110,8 @@ sub usage(--> Nil) {
                           --staged；应用后自动重解析 + 重跑 lint + 幂等复检）
       types [目录]        渐进类型检查（--no-reveal 关闭揭示；--strict /
                           --strict-all / --baseline / --write-baseline；
-                          --no-cache 绕过增量缓存，全量重算）
+                          --no-cache 绕过增量缓存，全量重算；
+                          --cache-dir=DIR 隔离增量缓存目录，或设 REKU_CACHE_DIR）
       reach <入口文件> [目录]  静态可达集清单（入口 → use/require 闭包；
                           --mode=eval / --json / --out=FILE；--profile-suggest
                           生成 Precache profile/preload 草稿 + 重模块诊断；Precache M6 用）
@@ -153,7 +154,8 @@ sub usage(--> Nil) {
       --width=N           行宽（fmt，默认 80）
 
     配置文件：项目根 `.reku.json`（键：severity / types.level /
-      types.cache / lint.baseline / fmt.indent / fmt.width）；CLI 旗标覆盖。
+      types.cache / types.cache_dir / lint.baseline / fmt.indent / fmt.width）；
+      CLI 旗标覆盖。缓存目录优先级：--cache-dir > REKU_CACHE_DIR > types.cache_dir。
 
     抑制注释：行尾或独占一行写 `# reku: ignore`（可选 `[E-ASSIGN, prefer-bind]`
       只抑制指定错误码/规则名；独占一行时抑制下一行）。
@@ -168,6 +170,7 @@ sub parse-args(@args --> Hash) {
             :check(False), :staged(False), :baseline(False),
             :write-baseline(False), :write(False), :strict(False), :strict-all(False),
             :reveal(True), :lenient(False), :version(False), :no-cache(False),
+            :cache-dir(''),
             :severity('info'), :indent(4), :width(80),
             :json(False), :mode('eval'), :out(''), :entry(''),
             :format('json'), :compact(False), :span(False),
@@ -197,6 +200,7 @@ sub parse-args(@args --> Hash) {
             when '--strict-all'      { %o<strict-all> = True; %explicit<strict-all> = True }
             when '--no-reveal'       { %o<reveal> = False; %explicit<no-reveal> = True }
             when '--no-cache'        { %o<no-cache> = True; %explicit<no-cache> = True }
+            when /^ '--cache-dir=' (.+) $/ { %o<cache-dir> = ~$0; %explicit<cache-dir> = True }
             when '--lenient'         { %o<lenient> = True; %explicit<lenient> = True }
             when /^ '--severity=' (.+) $/ {
                 die "未知 --severity：$0（可选 error / warning / info）"
@@ -288,6 +292,11 @@ sub apply-config(%o --> Nil) {
         }
         if $cfg<types><cache> ~~ Bool && !(%ex<no-cache>:exists) {
             %o<no-cache> = True unless $cfg<types><cache>;
+        }
+        if $cfg<types><cache_dir> ~~ Str && $cfg<types><cache_dir>.chars
+           && !(%ex<cache-dir>:exists)
+           && !(%*ENV<REKU_CACHE_DIR> // '').chars {
+            %o<cache-dir> = $cfg<types><cache_dir>.Str;
         }
     }
     if $cfg<lint> ~~ Hash && $cfg<lint><baseline> ~~ True
@@ -749,9 +758,13 @@ sub cmd-types(%o --> Int) {
     # 循环对互 use 多文件仓库状态污染卡死（Duckula 实测 18min），fork
     # 是唯一可靠路径。reveal 由子进程一起产（JSON 回传），父进程只做
     # baseline 比对与输出。
+    # 缓存隔离目录优先级：--cache-dir > REKU_CACHE_DIR > .reku.json types.cache_dir
+    # （apply-config 只在环境变量为空时把 types.cache_dir 写入 %o<cache-dir>）。
+    my Str $cache-dir = (%o<cache-dir> // '').Str;
+    $cache-dir = (%*ENV<REKU_CACHE_DIR> // '').Str unless $cache-dir.chars;
     my $scan := Reku::TypesFork::scan(@files.List, $root,
         :level($level.Str), :jobs(%o<jobs>), :reveal(%o<reveal>.Bool),
-        :cache(!%o<no-cache>));
+        :cache(!%o<no-cache>), :$cache-dir);
     for @($scan<results>) -> %r {
         my $name = %r<file>;
         if %r<skip> {
@@ -815,6 +828,7 @@ sub cmd-types(%o --> Int) {
                 schema => 'reku-types-1', kind => 'types', ok => True,
                 root => $root.Str, level => $level.Str, files => @files.elems,
                 baseline_written => $bl-path.Str, count => $count,
+                cache_path => ($scan<cache_path> // ''),
                 diagnostics => @diag-rows.List,
             )), :sorted-keys);
         }
@@ -830,6 +844,7 @@ sub cmd-types(%o --> Int) {
             root => $root.Str, level => $level.Str, files => @files.elems,
             parsed => ($scan<parsed> // 0).Int, cached => ($scan<cached> // 0).Int,
             failed => ($scan<failed> // 0).Int, skipped => ($scan<skipped> // 0).Int,
+            cache_path => ($scan<cache_path> // ''),
             count => $count, diagnostics => @diag-rows.List,
         )), :sorted-keys);
     }

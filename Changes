@@ -1,5 +1,14 @@
 # Changes
 
+## 1.21.0 - 2026-12-18
+
+- **`reku types` 增量缓存隔离目录（Datum 契约补录）**
+  - `Reku::TypesFork::cache-path-for($root, :$cache-dir)`：缓存路径计算（隔离目录时 `<cache-dir>/reku-cache-<sha1(root)>.json`，多项目共用目录不互撞）；不再副作用建目录
+  - `Reku::TypesFork::scan(:$cache-dir)`：仅在缓存启用时创建目录/读写缓存；`--no-cache` 时既不建目录也不读写；返回值新增 `cache_path`/`cache_dir`
+  - CLI：`reku types [--cache-dir=DIR] [--no-cache]` 与 `.reku.json` 的 `types.cache_dir`、环境变量 `REKU_CACHE_DIR`；优先级 `--cache-dir` > `REKU_CACHE_DIR` > `types.cache_dir`；`types --json` 新增 `cache_path`
+  - 版本同步：META6.json / README / Changes / roadmap → 1.21.0
+  - 测试：新增 `t/31-cache-dir.rakutest`（72 断言），覆盖 CLI 隔离/二次命中、环境变量、优先级、配置、`--no-cache` 无副作用、多项目共目录、`cache-path-for` API；全套 32 个测试文件通过
+
 ## 1.20.0 - 2026-12-18
 
 - **统一 JSON 契约适配（RakuBench × Datum v1）**
