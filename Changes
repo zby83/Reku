@@ -1,5 +1,15 @@
 # Changes
 
+## 1.20.0 - 2026-12-18
+
+- **统一 JSON 契约适配（RakuBench × Datum v1）**
+  - `bin/reku.raku` 新增 `contract-json`：全部业务 `--json` 输出统一附加 `schema_version: 1`、`tool: {name: "Reku", version}`（读取 META6.json）、`ok`（显式 `false` 保留）；既有 `schema`/字段保持兼容
+  - 具名 legacy schema：`check`/`lint`/`fmt`/`files`/`types` 新增 `reku-*-1` schema + `kind` 字段；`fix`/`migrate`/`rename`/`lazy` 保持 `rakuast-json-1` + `kind`；`deps` 保持 `reku-deps-1`；`reach` 保持 `schema=1`；`reach --profile-suggest` 保持 `reku-profile-suggest-1`
+  - `reku types --json` 新增结构化输出（root/level/files/parsed/cached/failed/skipped/count/diagnostics[] 与 baseline_written），`--json` 隐含静默不再混入文本诊断行；`reku fix`/`lazy`/`types --write-baseline` 的输出契约
+  - 错误路径（目录不存在、未知/非法参数、rename 失败、fix/migrate 失败等）同样携带契约字段与 `ok=false`
+  - AST dump/query/stream 等 `rakuast-json-1` 结构化载荷保持不变（仍由 schema 与 `t/13-contracts` 守护）
+  - 测试：新增 `t/30-contract.rakutest`（119 断言），覆盖 files/check/lint/fmt/types（含阻断诊断）/fix/migrate/rename/lazy/deps/reach/profile-suggest 的成功与错误路径；全套 31 个测试文件通过
+
 ## 1.19.0 - 2026-12-18
 
 - **P4：eager/lazy 闭包细化 + 延迟加载 codemod（`Reku::Lazy` / `reku lazy`）**

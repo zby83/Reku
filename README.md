@@ -3,7 +3,7 @@
 **Raku 语言的静态工具集**——解析、检查、格式化、渐进类型检查。
 渐进式路线：100% 保留原生语法，不碰语言核心，只补工具。
 
-**当前版本：1.19.0**（以 `META6.json` 为唯一事实来源）
+**当前版本：1.20.0**（以 `META6.json` 为唯一事实来源）
 
     raku-pm install Reku
 
@@ -20,7 +20,7 @@
 | `Reku::Lint` | 六规则静态检查（unused-use / missing-type / prefer-bind / bind-then-write / perl-to-raku / perl-var-to-raku；子进程波次 + baseline + --staged） | ✅ v1.13.0 |
 | `Reku::Fmt` | 格式化（七规则 + 保真双检；--check/--write/staged） | ✅ v0.5.0 |
 | `Reku::Reach` | 静态可达集清单（入口 → use/require 闭包 + confidence + compile_time_effects；Precache M6 接入）；v1.19.0 区分 eager（顶层 `use`/顶层或相位 `require`）与 lazy（routine/block 内 `require`）闭包：`eager_reachable_modules` / `lazy_reachable_modules` / `lazy_requires`（含 `routine`）；`reku reach --profile-suggest` 的 preload 使用 eager 闭包并附带 lazy 边界（`schema=reku-profile-suggest-1`；绝对入口路径归一化） | ✅ v1.19.0 |
-| `reku` CLI | `check/fmt/lint/fix/types/reach/files/deps/ast/migrate/rename/lazy` 总入口（bin/reku.raku；关键子命令支持 `--json` 契约；AST dump/query 目录批量、--stable-only/--stats/--limit/--with-span/--forgiving；migrate 目录批量每文件干净子进程 + $*PROGRAM/项目 lib/transient 锁重试；reach --profile-suggest（eager/lazy 闭包）；rename --at=<文件:行:列>；lazy 延迟加载 codemod） | ✅ v1.19.0 |
+| `reku` CLI | `check/fmt/lint/fix/types/reach/files/deps/ast/migrate/rename/lazy` 总入口（bin/reku.raku；关键子命令支持 `--json` 契约；v1.20.0 起全部业务 JSON 输出统一附加 `schema_version: 1`、`tool: {name: "Reku", version}`、`ok`，`check`/`lint`/`fmt`/`files`/`types` 具名 `reku-*-1` schema；AST dump/query 目录批量、--stable-only/--stats/--limit/--with-span/--forgiving；migrate 目录批量每文件干净子进程 + $*PROGRAM/项目 lib/transient 锁重试；reach --profile-suggest（eager/lazy 闭包）；rename --at=<文件:行:列>；lazy 延迟加载 codemod） | ✅ v1.20.0 |
 | `Reku::AST::Schema` | `rakuast-json-1` 稳定子集分级（stable/provisional/unsupported）与字段投影表 | ✅ v1.7.0 |
 | `Reku::AST::Serialize` | RakuAST 结构视图序列化（JSON / JSONL / 文本树；range/span；`reku ast dump`） | ✅ v1.7.0 |
 | `Reku::AST::Query` | AST 查询/定位（selector、`reku ast query/at/show`） | ✅ v1.8.0 |

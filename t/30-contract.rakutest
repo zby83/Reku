@@ -1,0 +1,190 @@
+use Test;
+use lib 'lib';
+use JSON::Fast;
+
+# Contract adaptation: Reku JSON outputs carry schema_version / tool / ok envelope
+# and check/lint/fmt/types/files have stable native schema identifiers.
+
+my $tmp = $*TMPDIR.add("reku-contract-{$*PID}-" ~ now.floor);
+$tmp.mkdir(:parents);
+END {
+    if $tmp.d {
+        sub rm(IO::Path $d) {
+            for $d.dir -> $e { if $e.d { rm($e) } else { try $e.unlink } }
+            try $d.rmdir;
+        }
+        rm($tmp);
+    }
+}
+
+sub write-src(IO::Path $base, Str:D $rel, Str:D $code --> IO::Path) {
+    my $f = $base.add($rel);
+    $f.parent.mkdir(:parents) unless $f.parent.d;
+    $f.spurt($code, :enc('utf8'));
+    $f;
+}
+
+my $proj = $tmp.add('proj');
+$proj.mkdir;
+write-src($proj, 'lib/Foo.rakumod', q:to/RAKU/);
+unit module Foo;
+our sub x() is export { 1 }
+RAKU
+write-src($proj, 'main.raku', q:to/RAKU/);
+use Foo;
+say Foo::x();
+my $z = 1;
+my $p = 42.perl;
+RAKU
+my $bad = $tmp.add('bad');
+$bad.mkdir;
+write-src($bad, 'bad.raku', q:to/RAKU/);
+my Int $n = "not-int";
+say $n;
+RAKU
+
+my $meta := from-json($*PROGRAM.IO.parent.parent.add('META6.json').slurp(:enc('utf8')));
+my Str $meta-version := $meta<version>.Str;
+my $raku := $*EXECUTABLE.absolute.Str;
+my $cli := $*PROGRAM.IO.parent.parent.add('bin/reku.raku').absolute.Str;
+sub run-cli(*@args --> Hash) {
+    my $p = run $raku, $cli, |@args, :out, :err;
+    %( exitcode => $p.exitcode, out => $p.out.slurp(:close), err => $p.err.slurp(:close) );
+}
+
+sub check-envelope($j, Str:D $label) {
+    ok $j ~~ Hash, "{$label}: JSON 对象";
+    is $j<schema_version>, 1, "{$label}: schema_version=1";
+    is $j<tool><name>, 'Reku', "{$label}: tool.name=Reku";
+    is $j<tool><version>, $meta-version, "{$label}: tool.version=META6";
+    ok ($j<ok> === True || $j<ok> === False), "{$label}: ok 为 Bool";
+}
+
+# ---------- 1) check / lint / fmt / files / types ----------
+{
+    my %r = run-cli('files', $proj.Str, '--json');
+    is %r<exitcode>, 0, 'files --json exit 0';
+    my $j := from-json(%r<out>);
+    check-envelope($j, 'files');
+    is $j<schema>, 'reku-files-1', 'files schema=reku-files-1';
+    is $j<kind>, 'files', 'files kind=files';
+    ok $j<ok>, 'files ok=true';
+}
+{
+    my %r = run-cli('check', $proj.Str, '--json');
+    my $j := from-json(%r<out>);
+    check-envelope($j, 'check');
+    is $j<schema>, 'reku-check-1', 'check schema=reku-check-1';
+    is $j<kind>, 'check', 'check kind=check';
+}
+{
+    my %r = run-cli('lint', $proj.Str, '--json');
+    my $j := from-json(%r<out>);
+    check-envelope($j, 'lint');
+    is $j<schema>, 'reku-lint-1', 'lint schema=reku-lint-1';
+    is $j<kind>, 'lint', 'lint kind=lint';
+    ok $j<findings> ~~ Positional, 'lint findings 数组保留';
+}
+{
+    my %r = run-cli('fmt', $proj.Str, '--check', '--json');
+    my $j := from-json(%r<out>);
+    check-envelope($j, 'fmt');
+    is $j<schema>, 'reku-fmt-1', 'fmt schema=reku-fmt-1';
+    is $j<kind>, 'fmt', 'fmt kind=fmt';
+}
+{
+    my %r = run-cli('types', $proj.Str, '--no-cache', '--json');
+    is %r<exitcode>, 0, 'types 合法项目 --json exit 0';
+    my $j := from-json(%r<out>);
+    check-envelope($j, 'types');
+    is $j<schema>, 'reku-types-1', 'types schema=reku-types-1';
+    is $j<kind>, 'types', 'types kind=types';
+    ok $j<ok>, 'types ok=true';
+    is $j<count>, 0, 'types count=0';
+    ok $j<diagnostics> ~~ Positional, 'types diagnostics 数组';
+}
+{
+    my %r = run-cli('types', $bad.Str, '--no-cache', '--json');
+    is %r<exitcode>, 1, 'types 阻断项目 --json exit 1';
+    my $j := from-json(%r<out>);
+    check-envelope($j, 'types(bad)');
+    is $j<schema>, 'reku-types-1', 'types(bad) schema';
+    nok $j<ok>, 'types(bad) ok=false';
+    ok $j<count> >= 1, 'types(bad) count>=1';
+    ok @($j<diagnostics>).elems >= 1, 'types(bad) diagnostics 非空';
+    my %d0 = %(@($j<diagnostics>)[0]);
+    ok %d0<file>.defined && (%d0<code> // '').chars && %d0<message>.defined,
+        'types diagnostics 含 file/code/message';
+}
+
+# ---------- 2) fix / migrate / rename / lazy ----------
+{
+    my %r = run-cli('fix', $proj.Str, '--json');
+    ok (%r<exitcode> == 0 || %r<exitcode> == 1), 'fix --json exit 0/1（dry-run 有待改编辑时 1）';
+    my $j := from-json(%r<out>);
+    check-envelope($j, 'fix');
+    is $j<schema>, 'rakuast-json-1', 'fix schema=rakuast-json-1';
+    is $j<kind>, 'fix', 'fix kind=fix';
+}
+{
+    my %r = run-cli('migrate', $proj.Str, '--check', '--json');
+    is %r<exitcode>, 1, 'migrate --check 有 finding exit 1';
+    my $j := from-json(%r<out>);
+    check-envelope($j, 'migrate');
+    is $j<schema>, 'rakuast-json-1', 'migrate schema=rakuast-json-1';
+    is $j<kind>, 'migrate', 'migrate kind=migrate';
+    ok $j<ok>, 'migrate finding 仍 ok=true';
+}
+{
+    my %r = run-cli('rename', 'x', 'y', $proj.Str, '--json');
+    is %r<exitcode>, 0, 'rename x y --json exit 0';
+    my $j := from-json(%r<out>);
+    check-envelope($j, 'rename');
+    is $j<schema>, 'rakuast-json-1', 'rename schema=rakuast-json-1';
+    is $j<kind>, 'rename', 'rename kind=rename';
+}
+{
+    my %r = run-cli('rename', '$missing', '$nope', $proj.Str, '--json');
+    is %r<exitcode>, 1, 'rename 找不到符号 exit 1';
+    my $j := from-json(%r<out>);
+    check-envelope($j, 'rename(error)');
+    nok $j<ok>, 'rename(error) ok=false';
+    is $j<tool><name>, 'Reku', 'rename(error) tool.name=Reku';
+}
+{
+    my %r = run-cli('lazy', $proj.Str, '--json');
+    is %r<exitcode>, 0, 'lazy --json exit 0';
+    my $j := from-json(%r<out>);
+    check-envelope($j, 'lazy');
+    is $j<schema>, 'rakuast-json-1', 'lazy schema=rakuast-json-1';
+    is $j<kind>, 'lazy', 'lazy kind=lazy';
+}
+
+# ---------- 3) deps / reach / profile-suggest ----------
+{
+    my %r = run-cli('deps', $proj.Str, '--json');
+    is %r<exitcode>, 0, 'deps --json exit 0';
+    my $j := from-json(%r<out>);
+    check-envelope($j, 'deps');
+    is $j<schema>, 'reku-deps-1', 'deps schema=reku-deps-1';
+    ok $j<ok>, 'deps ok=true';
+}
+{
+    my %r = run-cli('reach', 'main.raku', $proj.Str, '--json');
+    is %r<exitcode>, 0, 'reach --json exit 0';
+    my $j := from-json(%r<out>);
+    check-envelope($j, 'reach');
+    is $j<schema>, 1, 'reach schema=1（兼容保留）';
+    ok $j<ok>, 'reach ok=true';
+    ok $j<reachable_modules> ~~ Positional, 'reach reachable_modules 保留';
+}
+{
+    my %r = run-cli('reach', 'main.raku', $proj.Str, '--profile-suggest', '--json');
+    is %r<exitcode>, 0, 'reach --profile-suggest --json exit 0';
+    my $j := from-json(%r<out>);
+    check-envelope($j, 'profile-suggest');
+    is $j<schema>, 'reku-profile-suggest-1', 'profile-suggest schema';
+    ok $j<preload> ~~ Positional, 'profile-suggest preload 保留';
+}
+
+done-testing;

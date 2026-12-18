@@ -29,6 +29,15 @@ use Reku::Migrate;
 use Reku::Rename;
 use Reku::Lazy;
 
+#| 统一 legacy JSON 契约附加字段（不改已有 schema 名）：schema_version/tool/ok。
+sub contract-json(%h --> Hash:D) {
+    my %out = %h;
+    %out<schema_version> //= 1;
+    %out<tool> //= %( name => 'Reku', version => reku-version() );
+    %out<ok> = True unless %out<ok>:exists;
+    %out;
+}
+
 #| migrate 目录模式：每个文件一个干净子进程（避免 RakuAST/包声明同进程污染），
 #| 子进程注册项目 lib/ 后跑 Reku::Migrate::migrate-source 并把结果 JSON 写回 stdout。
 my constant MIGRATE-CHILD-DRIVER = q:to/DRIVER/;
@@ -311,6 +320,8 @@ sub cmd-fmt(%o --> Int) {
     my &emit = -> Int $code {
         if $as-json {
             my %out = %(
+                schema  => 'reku-fmt-1',
+                kind    => 'fmt',
                 ok      => ?$r<ok>,
                 files   => $r<files>.Int,
                 changed => $r<changed>.Int,
@@ -321,7 +332,7 @@ sub cmd-fmt(%o --> Int) {
                    error     => $x<error>.defined ?? $x<error>.Str !! Nil )
             }).List,
             );
-            say to-json(%out, :sorted-keys);
+            say to-json(contract-json(%out), :sorted-keys);
         }
         $code
     };
@@ -356,8 +367,10 @@ sub cmd-fmt(%o --> Int) {
     # 默认 stdout：仅单文件
     if %o<dir>.IO.d {
         if $as-json {
-            my %out = %( ok => False, error => '目录请用 --check（预览改动）或 --write（就地落盘）', files => 0, changed => 0, results => [] );
-            say to-json(%out, :sorted-keys);
+            my %out = %( schema => 'reku-fmt-1', kind => 'fmt', ok => False,
+                error => '目录请用 --check（预览改动）或 --write（就地落盘）',
+                files => 0, changed => 0, results => [] );
+            say to-json(contract-json(%out), :sorted-keys);
             return 2;
         }
         say "目录请用 --check（预览改动）或 --write（就地落盘）";
@@ -377,7 +390,12 @@ sub cmd-lint(%o --> Int) {
         %o<dir>.IO, :quiet(%o<quiet> || $as-json), :jobs(%o<jobs>),
         :baseline(%o<baseline>), :write-baseline(%o<write-baseline>),
         :staged(%o<staged>), :severity(%o<severity>));
-    say to-json($r, :sorted-keys) if $as-json;
+    if $as-json {
+        my %out = $r.Hash;
+        %out<schema> = 'reku-lint-1';
+        %out<kind> = 'lint';
+        say to-json(contract-json(%out), :sorted-keys);
+    }
     $r<ok> ?? 0 !! 1
 }
 
@@ -415,8 +433,8 @@ sub cmd-fix(%o --> Int) {
     my Bool $as-json = ?%o<json>;
     my sub emit-fail(Str:D $msg, Int:D $code --> Int) {
         if $as-json {
-            say to-json(%( schema => 'rakuast-json-1', ok => False, kind => 'fix',
-                           error => $msg ), :sorted-keys);
+            say to-json(contract-json(%( schema => 'rakuast-json-1', ok => False, kind => 'fix',
+                           error => $msg )), :sorted-keys);
         }
         else { say $msg; }
         $code;
@@ -620,7 +638,7 @@ sub cmd-fix(%o --> Int) {
             written     => $written,
             results     => @results.List,
         );
-        say to-json(%out, :sorted-keys);
+        say to-json(contract-json(%out), :sorted-keys);
     }
     else {
         if !%o<quiet> {
@@ -668,7 +686,8 @@ sub cmd-files(%o --> Int) {
     my $root = %o<dir>.IO.absolute.IO;
     unless $root.e && $root.d {
         if %o<json> {
-            say to-json(%( ok => False, error => "目录不存在：$root", files => [] ), :sorted-keys);
+            say to-json(contract-json(%( schema => 'reku-files-1', kind => 'files',
+                ok => False, error => "目录不存在：$root", files => [] )), :sorted-keys);
         }
         else {
             say "目录不存在：$root";
@@ -678,7 +697,8 @@ sub cmd-files(%o --> Int) {
     my @files = Reku::SourceFiles.new.discover($root);
     my @rel = @files.map(-> $f { $f.relative($root).Str.subst('\\', '/', :g) }).sort.List;
     if %o<json> {
-        say to-json(%( ok => True, root => $root.Str, count => +@rel, files => @rel ), :sorted-keys);
+        say to-json(contract-json(%( schema => 'reku-files-1', kind => 'files',
+            ok => True, root => $root.Str, count => +@rel, files => @rel )), :sorted-keys);
     }
     else {
         .say for @rel;
@@ -691,11 +711,20 @@ my $BL-FILE = '.reku-baseline.json';
 
 #| types 子命令：Reku::Check 全文件跑 + reveal + baseline。
 sub cmd-types(%o --> Int) {
+    my Bool $as-json = ?%o<json>;
+    my Bool $silent := ?%o<quiet> || $as-json;
     my $level = %o<strict-all> ?? Reku::Check::Level::strict-all
               !! %o<strict>     ?? Reku::Check::Level::strict
               !! Reku::Check::Level::default;
     my $root = %o<dir>.IO.absolute.IO;
-    die "目录不存在：$root" unless $root.e && $root.d;
+    unless $root.e && $root.d {
+        if $as-json {
+            say to-json(contract-json(%( schema => 'reku-types-1', kind => 'types',
+                ok => False, error => "目录不存在：$root" )), :sorted-keys);
+            return 2;
+        }
+        die "目录不存在：$root";
+    }
     my @files = Reku::SourceFiles.discover($root);
     my $bl-path = $root.add($BL-FILE);
 
@@ -712,7 +741,8 @@ sub cmd-types(%o --> Int) {
         }
     }
 
-    my @all-diags;   # write-baseline 用：全局收集（file, fingerprint）
+    my @all-diags;  # write-baseline 用：全局收集（file, fingerprint）
+    my @diag-rows;  # --json 用：结构化诊断（file/code/line/message）
     my Int $count = 0;
     my Bool $all-ok = True;
     # 【架构 v2：每文件一子进程（TypesFork，对齐 lint/fmt）】——进程内
@@ -728,12 +758,12 @@ sub cmd-types(%o --> Int) {
             next;
         }
         if !%r<ok> {
-            say "types {$name}: %r<error>" unless %o<quiet>;
+            say "types {$name}: %r<error>" unless $silent;
             $all-ok = False;
             next;
         }
-        # reveal 输出（子进程已产；quiet 时不打）
-        if %o<reveal> && !%o<quiet> {
+        # reveal 输出（子进程已产；quiet/json 时不打）
+        if %o<reveal> && !$silent {
             .say for @(%r<reveal>);
         }
         # 指纹需要原文行——父进程再读一次文件（子进程已确认可读）
@@ -756,8 +786,13 @@ sub cmd-types(%o --> Int) {
                 next if $known;
             }
             @all-diags.push: %( :file($name), :fp($fp-line) );
+            my @parts = $line.split(/\s+/, 3);
+            my Str $loc0 = (@parts[0] // '').Str;
+            my Str $msg0 := (@parts[2] // '').Str;
+            my Int $ln0 := +($loc0.split(',')[0].split(':')[*-1] // 0);
+            @diag-rows.push: %( file => $name, code => $dcode.Str, line => $ln0, message => $msg0 );
             $count++;
-            say $line unless %o<quiet>;
+            say $line unless $silent;
             $all-ok = False if $line.contains('E-ASSIGN')
                             || $line.contains('E-RET')
                             || $line.contains('E-ARG')
@@ -775,11 +810,30 @@ sub cmd-types(%o --> Int) {
         }
         my $json = baseline-json(%by-file);
         $bl-path.spurt($json, :enc('utf8'));
-        say "==> 基线已写入：$bl-path（{$count} 条）" unless %o<quiet>;
+        if $as-json {
+            say to-json(contract-json(%(
+                schema => 'reku-types-1', kind => 'types', ok => True,
+                root => $root.Str, level => $level.Str, files => @files.elems,
+                baseline_written => $bl-path.Str, count => $count,
+                diagnostics => @diag-rows.List,
+            )), :sorted-keys);
+        }
+        elsif !%o<quiet> {
+            say "==> 基线已写入：$bl-path（{$count} 条）";
+        }
         return 0;
     }
 
-    unless %o<quiet> {
+    if $as-json {
+        say to-json(contract-json(%(
+            schema => 'reku-types-1', kind => 'types', ok => ?$all-ok,
+            root => $root.Str, level => $level.Str, files => @files.elems,
+            parsed => ($scan<parsed> // 0).Int, cached => ($scan<cached> // 0).Int,
+            failed => ($scan<failed> // 0).Int, skipped => ($scan<skipped> // 0).Int,
+            count => $count, diagnostics => @diag-rows.List,
+        )), :sorted-keys);
+    }
+    elsif !%o<quiet> {
         say "==> reku types：{$root}（{$scan<parsed>} 重算 / {$scan<cached>} 缓存命中 / "
           ~ "{$scan<failed>} 失败 / {$scan<skipped>} 跳过，$count 条诊断）";
         say $all-ok ?? "  ✓ 通过" !! "  ✗ 有阻断诊断（E-ASSIGN/E-RET/E-ARG/E-METHOD）";
@@ -814,6 +868,8 @@ sub cmd-check(%o --> Int) {
     my $ok = !$hard-lint && !@fmt-errors.elems && !$changed;
     if %o<json> {
         my %out = %(
+            schema     => 'reku-check-1',
+            kind       => 'check',
             ok         => ?$ok,
             hard_lint  => $hard-lint.Int,
             fmt_changed => $changed,
@@ -824,7 +880,7 @@ sub cmd-check(%o --> Int) {
             %( path => $e<path>.absolute.Str, error => $e<error>.Str )
         }).List ),
         );
-        say to-json(%out, :sorted-keys);
+        say to-json(contract-json(%out), :sorted-keys);
     }
     elsif !%o<quiet> {
         say "==> reku check：lint 硬错误=" ~ ($hard-lint ?? '有' !! '无')
@@ -843,7 +899,7 @@ sub cmd-ast(%o --> Int) {
 
     my sub fail(Str:D $msg, Int:D $code, Bool $force-json = False --> Int) {
         if $as-json || $force-json {
-            say to-json(%( schema => 'rakuast-json-1', ok => False, error => $msg ), :sorted-keys);
+            say to-json(contract-json(%( schema => 'rakuast-json-1', ok => False, error => $msg )), :sorted-keys);
         }
         else {
             say $msg;
@@ -1403,8 +1459,8 @@ sub cmd-migrate(%o --> Int) {
     my Bool $as-json = ?%o<json>;
     my sub emit-fail(Str:D $msg, Int:D $code --> Int) {
         if $as-json {
-            say to-json(%( schema => 'rakuast-json-1', ok => False, kind => 'migrate',
-                           error => $msg ), :sorted-keys);
+            say to-json(contract-json(%( schema => 'rakuast-json-1', ok => False, kind => 'migrate',
+                           error => $msg )), :sorted-keys);
         }
         else { say $msg; }
         $code;
@@ -1672,7 +1728,7 @@ sub cmd-migrate(%o --> Int) {
                 }
             }
         }
-        say to-json(%out, :sorted-keys);
+        say to-json(contract-json(%out), :sorted-keys);
     }
     else {
         if !%o<quiet> {
@@ -1715,19 +1771,19 @@ sub cmd-rename(%o --> Int) {
     my Bool $as-json = ?%o<json>;
     unless $new.chars && ($old.chars || $at.chars) {
         my $err = 'rename 需要参数：reku rename <旧名> <新名> [目录] 或 reku rename --at=<文件:行:列> <新名> [目录] [--write] [--json]';
-        if $as-json { say to-json(%( schema => 'rakuast-json-1', ok => False, error => $err ), :sorted-keys) }
+        if $as-json { say to-json(contract-json(%( schema => 'rakuast-json-1', ok => False, kind => 'rename', error => $err )), :sorted-keys) }
         else { say $err }
         return 2;
     }
     my $res = try { Reku::Rename::rename-workspace($root, $old, $new, :$at) };
     my $err = $!;
     if $err.defined {
-        if $as-json { say to-json(%( schema => 'rakuast-json-1', ok => False, error => $err.message.Str ), :sorted-keys) }
+        if $as-json { say to-json(contract-json(%( schema => 'rakuast-json-1', ok => False, kind => 'rename', error => $err.message.Str )), :sorted-keys) }
         else { say "rename 失败：{$err.message}" }
         return 2;
     }
     unless $res<ok> {
-        if $as-json { say to-json($res, :sorted-keys) }
+        if $as-json { say to-json(contract-json(%$res), :sorted-keys) }
         else { say "rename 失败：{$res<error> // '未知错误'}" }
         return 1;
     }
@@ -1742,7 +1798,7 @@ sub cmd-rename(%o --> Int) {
     if $as-json {
         my %out = $res.Hash;
         %out<written> = $written;
-        say to-json(%out, :sorted-keys);
+        say to-json(contract-json(%out), :sorted-keys);
     }
     else {
         say "rename {$res<old>} -> {$res<new>} ({$res<symbol_kind>}): {$res<edits>.elems} edits in {$res<files>.elems} files"
@@ -1757,7 +1813,7 @@ sub cmd-rename(%o --> Int) {
 #| lazy 子命令：P4 延迟加载 codemod（保守 auto + review）。
 sub cmd-lazy(%o --> Int) {
     my Str $root = %o<dir> // '.';
-    my Bool $as-json = ?%o<json>;
+    my Bool $as-json := ?%o<json>;
     my $res = try { Reku::Lazy::lazy-workspace($root) };
     my $err = $!;
     if $err.defined {
@@ -1765,7 +1821,7 @@ sub cmd-lazy(%o --> Int) {
             schema => 'rakuast-json-1', ok => False, kind => 'lazy',
             error => $err.message.Str,
         );
-        if $as-json { say to-json(%fail, :sorted-keys) }
+        if $as-json { say to-json(contract-json(%fail), :sorted-keys) }
         else { say "lazy 失败：{$err.message}" }
         return 2;
     }
@@ -1799,7 +1855,7 @@ sub cmd-lazy(%o --> Int) {
         my %out = $res.Hash;
         %out<written> = $written;
         %out<write_errors> = @write-errors.List;
-        say to-json(%out, :sorted-keys);
+        say to-json(contract-json(%out), :sorted-keys);
     }
     else {
         say "lazy: files {$res<files> // 0} auto {$res<auto_candidates> // 0} review {$res<review_candidates> // 0}"
@@ -1833,7 +1889,7 @@ sub cmd-deps(%o --> Int) {
     my $root = %o<dir>.IO.absolute.IO;
     if !$root.e || !$root.d {
         if %o<json> {
-            say to-json(%( schema => 'reku-deps-1', ok => False, error => "目录不存在：$root" ), :sorted-keys);
+            say to-json(contract-json(%( schema => 'reku-deps-1', ok => False, error => "目录不存在：$root" )), :sorted-keys);
         }
         else { say "目录不存在：$root"; }
         return 2;
@@ -1842,13 +1898,13 @@ sub cmd-deps(%o --> Int) {
     my $err = $!;
     if $err.defined {
         if %o<json> {
-            say to-json(%( schema => 'reku-deps-1', ok => False, error => $err.message.Str ), :sorted-keys);
+            say to-json(contract-json(%( schema => 'reku-deps-1', ok => False, error => $err.message.Str )), :sorted-keys);
         }
         else { say "deps 失败：{$err.message}"; }
         return 2;
     }
     if %o<json> {
-        say to-json(%$r, :sorted-keys);
+        say to-json(contract-json(%$r), :sorted-keys);
     }
     else {
         my %mods = %(%$r<modules>);
@@ -1872,7 +1928,7 @@ sub cmd-reach(%o --> Int) {
         my Int $top = %o<limit>.Int > 0 ?? %o<limit>.Int !! 10;
         my %ps = Reku::Reach::profile-suggest($root, :entry(%o<entry>),
             :mode(%o<mode>), :jobs(%o<jobs>), :$top);
-        my $json := to-json(%ps, :sorted-keys);
+        my $json := to-json(contract-json(%ps), :sorted-keys);
         %o<out>.IO.spurt($json ~ "\n", :enc('utf8')) if %o<out>.chars;
         if %o<json> {
             say $json;
@@ -1893,7 +1949,7 @@ sub cmd-reach(%o --> Int) {
     }
     my %r = Reku::Reach::reach($root, :entry(%o<entry>), :mode(%o<mode>),
                                :jobs(%o<jobs>));
-    my $json := to-json(%r, :sorted-keys);
+    my $json := to-json(contract-json(%r), :sorted-keys);
     %o<out>.IO.spurt($json ~ "\n", :enc('utf8')) if %o<out>.chars;
     if %o<json> {
         say $json;
