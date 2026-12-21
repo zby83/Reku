@@ -672,6 +672,14 @@ our sub fix-file(
             if $replan.defined && $replan<ok> {
                 $idem-ok = @($replan<edits>).elems == 0;
             }
+            elsif $after-f.defined {
+                # 同进程二次 parse 可能撞已装载的 unit 包/导出符号（lint-text 把
+                # 目标装进了当前进程）；退化为检查剩余诊断是否还有已应用规则的可修项。
+                my $still-fixable = so @after-f.grep({
+                    %applied-by-rule{($_.<rule> // '').Str}:exists
+                });
+                $idem-ok = !$still-fixable;
+            }
 
             my Bool $lint-ok = $after-f.defined;
             my Bool $ok = $syntax-ok && $lint-ok && $no-new && $targeted-ok

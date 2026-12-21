@@ -1,0 +1,12 @@
+# Reku AST 全语料回归 known-fail 清单（tools/corpus-ast.raku --forgiving=tools/corpus-ast-known-fail.txt）
+# 仅登记 Rakudo RakuAST/DEPARSE 本身的已知缺陷（Reku 解析原始文件均成功、dump/query/compare 自反均为 0 失败）。
+# 每条附原因；修复对应 Rakudo 版本后应删除本行并复跑。
+
+# 1) DEPARSE 把双引号内 `"$name\::$_"` 的 `\` 丢掉 -> `"$name::$_"`，
+#    重解析报 Malformed lookup of ::$_（Reku::Parse 与 Fmt::Source 各一处）
+lib/Reku/Parse.rakumod
+lib/Reku/Fmt/Source.rakumod
+
+# 2) 哈希字面量 `%(...)` 被 DEPARSE 成非法 `%state %`，
+#    重解析报 Variable '%state' is not declared（raku-pm RakuPM::Client::Query）
+lib/RakuPM/Client/Query.rakumod

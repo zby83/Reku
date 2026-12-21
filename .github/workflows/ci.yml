@@ -20,6 +20,9 @@ jobs:
       - name: Install dependencies
         run: zef install --deps-only --/test .
 
+      - name: Install Python jsonschema (AST schema validation)
+        run: python3 -m pip install --user jsonschema
+
       - name: Run tests
         shell: bash
         run: |

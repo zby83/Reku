@@ -1,0 +1,271 @@
+use Test;
+use lib 'lib';
+use JSON::Fast;
+use Reku::Parse;
+use Reku::AST::Serialize;
+use Reku::AST::Diff;
+use Reku::AST::Render;
+use Reku::AST::Errors;
+use Reku::AST::Reduce;
+
+# v1.23.0 —— AST 工具路线图收尾：
+#   compare --context / reduce --predicate-cmd / explain-error --with-rakupp /
+#   HTML 行号+联动+搜索+懒渲染 / schema 快照 + 独立 jsonschema 校验 /
+#   Python 外部消费者 / tools/corpus-ast.raku 全语料回归。
+
+my $root = $*PROGRAM.IO.parent.parent;
+my Str $raku := $*EXECUTABLE.absolute.Str;
+my Str $cli := $root.add('bin/reku.raku').absolute.Str;
+
+my $tmp = $*TMPDIR.add("reku-ast-completion-{$*PID}-" ~ now.floor);
+$tmp.mkdir(:parents);
+END {
+    if $tmp.d {
+        sub rm(IO::Path $d) {
+            for $d.dir -> $e { $e.d ?? rm($e) !! (try $e.unlink) }
+            try $d.rmdir;
+        }
+        rm($tmp);
+    }
+}
+
+sub run-cli(*@args --> Hash) {
+    my $p = run $raku, $cli, |@args, :out, :err;
+    %( exitcode => $p.exitcode, out => $p.out.slurp(:close), err => $p.err.slurp(:close) );
+}
+
+sub run-cmd(*@args --> Hash) {
+    my $p = run |@args, :out, :err;
+    %( exitcode => $p.exitcode, out => $p.out.slurp(:close), err => $p.err.slurp(:close) );
+}
+
+# ---------- 1) compare --context ----------
+my $ca = $tmp.add('ctx-a.raku');
+my $cb = $tmp.add('ctx-b.raku');
+$ca.spurt("my \$x = 1;\nmy \$y = 2;\nsay \$x + \$y;\n", :enc('utf8'));
+$cb.spurt("my \$x = 1;\nmy \$y = 5;\nsay \$x + \$y;\n", :enc('utf8'));
+{
+    my %r = run-cli('ast', 'compare', $ca.Str, $cb.Str, '--context=1', '--json');
+    is %r<exitcode>, 1, 'compare --context=1 --json 有差异 exit 1';
+    my $j = from-json(%r<out>);
+    is $j<context>, 1, 'compare JSON 回显 context=1';
+    is $j<changed>.elems, 1, 'compare --context changed=1';
+    my $ch = $j<changed>[0];
+    ok $ch<old_context>.elems == 3, 'old_context 3 行（前后各 1）';
+    ok $ch<new_context>.elems == 3, 'new_context 3 行（前后各 1）';
+    ok $ch<old_context>[1]<current>, 'old_context 命中行标记 current';
+    is $ch<old_context>[0]<line>, 1, 'old_context 首行行号=1';
+    ok $ch<old_context>[1]<text>.contains('my $y = 2;'), 'old_context 含旧源码行';
+    ok $ch<new_context>[1]<text>.contains('my $y = 5;'), 'new_context 含新源码行';
+}
+{
+    my %r = run-cli('ast', 'compare', $ca.Str, $cb.Str, '--context', '--json');
+    is %r<exitcode>, 1, 'compare 裸 --context exit 1';
+    my $j = from-json(%r<out>);
+    is $j<context>, 3, 'compare 裸 --context 默认 3 行';
+}
+{
+    my %r = run-cli('ast', 'compare', $ca.Str, $cb.Str, '--context=1');
+    is %r<exitcode>, 1, 'compare --context 文本 exit 1';
+    ok %r<out>.contains('old context:'), 'compare 文本输出 old context:';
+    ok %r<out>.contains('new context:'), 'compare 文本输出 new context:';
+    ok %r<out>.contains('my $y = 2;'), 'compare 文本输出旧源码行';
+}
+{
+    my $p = Reku::Parse::parse("my \$x = 1;\nsay \$x;\n", :name('c.raku'));
+    my $d = serialize($p);
+    my $ctx = source-context($p.text, $d<nodes>[0]<range>, :context(0));
+    is $ctx.elems, 0, 'source-context context=0 返回空';
+    my $attached = attach-context(diff-docs($d, $d), :old-text($p.text), :new-text($p.text), :context(1));
+    is $attached<context>, 1, 'attach-context 回显 context';
+}
+
+# ---------- 1b) roundtrip 等价归一化（ColonPair / 正则 / q{} / TopicCall） ----------
+{
+    my $rt-src = q:to/RAKU/;
+        sub g(:$x) {}
+        my $x = 1;
+        g(:$x);
+        my $r = /^ [ 'HUGEINT' | 'DATE' ]/;
+        my @a = <a b>;
+        my %h = @a.map({ $_.Str => True });
+        say q{$x{'k'} tail};
+        RAKU
+    my $p = Reku::Parse::parse($rt-src, :name('rt.raku'));
+    my $rt = roundtrip-source($p);
+    ok $rt<ok>, 'roundtrip 归一化 ColonPair/Regex/q{}/TopicCall 后 ok';
+    is $rt<stage>, 'ok', 'roundtrip 归一化后无结构差异（stage=ok）';
+}
+
+{
+    my $mod-src = "unit module RekuRTProbe; our sub rt-export() is export \{ 1 \}\n";
+    my $mp = Reku::Parse::parse($mod-src, :name('RekuRTProbe.rakumod'));
+    my $mrt = roundtrip-source($mp);
+    ok $mrt<ok>, 'roundtrip unit module/our is export 经干净子进程重解析通过';
+}
+
+# ---------- 2) reduce --predicate-cmd ----------
+my $bad = $tmp.add('reduce-bad.raku');
+$bad.spurt("my \$a = 1;\nmy \$b = 2;\nmy \$c = 3;\nsub foo( \{\nsay 4;\n", :enc('utf8'));
+my Str $pred-cmd = '"' ~ $raku ~ '" -c';
+{
+    my $holds-bad = predicate-holds($bad.slurp(:enc<utf8>), :predicate-cmd($pred-cmd), :predicate-timeout(20));
+    ok $holds-bad, '外部谓词 raku -c 对坏文件返回 True';
+    my $holds-good = predicate-holds("my \$x = 1;\nsay \$x;\n", :predicate-cmd($pred-cmd), :predicate-timeout(20));
+    nok $holds-good, '外部谓词 raku -c 对好文件返回 False';
+    dies-ok { predicate-holds("say 1;\n", :predicate-cmd('reku-no-such-predicate-cmd-xyz')) },
+        '外部谓词命令不存在时抛错';
+}
+{
+    my %r = run-cli('ast', 'reduce', $bad.Str, '--predicate-cmd=' ~ $pred-cmd,
+        '--max-seconds=30', '--json');
+    is %r<exitcode>, 0, 'CLI reduce --predicate-cmd --json exit 0';
+    my $j = from-json(%r<out>);
+    ok $j<ok>, 'reduce 外部谓词 ok=true';
+    is $j<kind>, 'reduce', 'reduce 外部谓词 kind=reduce';
+    is $j<predicate_kind>, 'external', 'reduce predicate_kind=external';
+    ok $j<reduced_lines> < $j<original_lines>, 'reduce 外部谓词行数减少';
+    ok $j<reduced_source>.contains('sub foo('), 'reduce 外部谓词保留出错结构';
+    ok predicate-holds($j<reduced_source>, :kind<parse-error>), '外部谓词缩减结果仍是真实 parse-error';
+}
+
+# ---------- 3) explain-error --with-rakupp ----------
+{
+    my $text = "my \$x = 1;\nsub foo( \{\nsay 3;\n";
+    my $badf = $tmp.add('rakupp-bad.raku');
+    $badf.spurt($text, :enc('utf8'));
+    my %r = run-cli('ast', 'explain-error', $badf.Str, '--with-rakupp', '--json');
+    is %r<exitcode>, 0, 'explain-error --with-rakupp --json exit 0';
+    my $j = from-json(%r<out>);
+    ok $j<rakupp>.defined, 'JSON 含 rakupp 字段';
+    ok ($j<rakupp><available> === True || $j<rakupp><available> === False), 'rakupp.available 为 Bool';
+    if $j<rakupp><available> {
+        ok $j<rakupp><findings>.elems >= 1, 'rakupp findings 非空';
+        is $j<rakupp><findings>[0]<line>, 2, 'rakupp 定位第 2 行';
+        ok $j<rakupp><findings>[0]<message>.chars > 0, 'rakupp finding 带 message';
+    }
+    else {
+        ok $j<rakupp><reason>.defined, 'rakupp 不可用时给 reason';
+    }
+    my %t = run-cli('ast', 'explain-error', $badf.Str, '--with-rakupp');
+    is %t<exitcode>, 0, 'explain-error --with-rakupp 文本 exit 0';
+    ok %t<out>.contains('rakupp:'), '文本输出 rakupp 摘要';
+    my %u = run-cli('ast', 'explain-error', $tmp.add('nope-x.raku').Str, '--with-rakupp', '--json');
+    is %u<exitcode>, 2, 'explain-error 缺文件仍 exit 2';
+    my %miss = check-with-rakupp($text, :bin('reku-no-such-rakupp-exe'));
+    nok %miss<available>, 'check-with-rakupp 命令不存在 available=false';
+    ok %miss<reason>.defined, 'check-with-rakupp 不存在时带 reason';
+}
+
+# ---------- 4) HTML：行号 + 点击联动 + 搜索 + 懒渲染 ----------
+{
+    my $src = "my \$x = 1;\nsub foo(\$a) \{ say \$a; \}\nsay \$x;\n";
+    my $p = Reku::Parse::parse($src, :name('h.raku'));
+    my $doc = serialize($p);
+    my Str $html = render-html($doc, :title('h.raku'), :source($src));
+    like $html, /^ '<!DOCTYPE html>'/, 'HTML doctype';
+    ok $html.contains('ast-data'), 'HTML 含 ast-data';
+    ok $html.contains('source-data'), 'HTML 含 source-data 源码行数据';
+    ok $html.contains('id="src"'), 'HTML 含源码面板';
+    ok $html.contains('function renderNode'), 'HTML 含懒渲染 renderNode';
+    ok $html.contains('expanded'), 'HTML 含展开状态集合';
+    ok $html.contains('class="src-line'), 'HTML 含按行渲染模板（src-line）';
+    ok $html.contains('matchesQuery'), 'HTML 含类型/字段/源码搜索';
+    ok $html.contains('line-hl'), 'HTML 含源码行高亮样式';
+    ok $html.contains('data-line'), 'HTML 含源码行 data-line 联动';
+    ok $html.contains('closest'), 'HTML 含源码行点击事件委托';
+    nok $html.contains('http://') || $html.contains('https://'), 'HTML 无外部 URL';
+    nok $html.contains('<div class="node"'), 'HTML 树不静态整棵渲染（客户端按需）';
+    # 大文件：渲染结果内嵌 JSON 仍可控，且不因 300 行源码出现外部依赖
+    my $big = (1..300).map({ "my \$v$_ = $_;" }).join("\n") ~ "\nsay \$v1;\n";
+    my $pbig = Reku::Parse::parse($big, :name('big.raku'));
+    my $bigh = render-html(serialize($pbig), :title('big.raku'), :source($big));
+    ok $bigh.chars > 1000, '大文件 HTML 正常生成';
+    ok $bigh.contains('function renderNode'), '大文件 HTML 仍是懒渲染';
+}
+
+# ---------- 5) schema 快照 + 独立 jsonschema 校验 ----------
+{
+    my %r = run-cmd($raku, $root.add('tools/ast-snapshot.raku').Str);
+    is %r<exitcode>, 0, 'tools/ast-snapshot.raku 快照校验 exit 0';
+    ok %r<out>.contains('全部一致'), '快照校验输出全部一致';
+    ok $root.add('t/snapshots/rakuast-json/basic.json').f, 'basic.json 快照存在';
+    ok $root.add('t/snapshots/rakuast-json/expressions.json').f, 'expressions.json 快照存在';
+}
+
+my @py;
+for (('py', '-3'), ('python3',), ('python',)) -> $spec {
+    my @cmd = @$spec;
+    my $chk = try { run |@cmd, '-c', 'import jsonschema', :out, :err };
+    if $chk.defined && $chk ~~ Proc {
+        try $chk.out.slurp(:close);
+        try $chk.err.slurp(:close);
+        if $chk.exitcode == 0 {
+            @py = @cmd;
+            last;
+        }
+    }
+}
+my $sample = $tmp.add('sample.raku');
+$sample.spurt("my \$x = 1 + 2;\nsay \$x;\n", :enc('utf8'));
+my $doc-file = $tmp.add('sample.json');
+{
+    my %r = run-cli('ast', 'dump', $sample.Str, '--format=json', '--out=' ~ $doc-file.Str);
+    is %r<exitcode>, 0, '生成 live AST JSON exit 0';
+}
+if @py.elems {
+    my $validator = $root.add('tools/validate-ast-schema.py').Str;
+    my %ok = run-cmd(|@py, $validator,
+        $root.add('t/snapshots/rakuast-json/basic.json').Str,
+        $root.add('t/snapshots/rakuast-json/expressions.json').Str,
+        $doc-file.Str);
+    is %ok<exitcode>, 0, '独立 jsonschema 校验快照与 live 文档 exit 0';
+    ok %ok<out>.contains('OK '), 'validator 输出 OK';
+    my $bad-doc = $tmp.add('bad-schema.json');
+    my $j = from-json($doc-file.slurp(:enc('utf8')));
+    $j<schema> = 'rakuast-json-999';
+    $bad-doc.spurt(to-json($j), :enc('utf8'));
+    my %bad = run-cmd(|@py, $validator, $bad-doc.Str);
+    is %bad<exitcode>, 1, '独立 jsonschema 拒绝违反 schema 的文档 exit 1';
+    ok (%bad<out>.contains('INVALID') || %bad<err>.contains('INVALID')), 'validator 报 INVALID';
+
+    my $consumer = $root.add('tools/ast-query.py').Str;
+    my %pyq = run-cmd(|@py, $consumer, $doc-file.Str, '--type', 'Call', '--field', 'name=say', '--json');
+    is %pyq<exitcode>, 0, 'Python 外部消费者 ast-query.py exit 0';
+    my $pj = from-json(%pyq<out>);
+    is $pj<schema>, 'rakuast-query-py-1', 'Python 消费者输出 schema';
+    ok $pj<total> >= 1, 'Python 消费者命中 Call[name=say]';
+    ok $pj<matches>[0]<fields><name> eq 'say', 'Python 消费者字段过滤正确';
+}
+else {
+    skip 'python jsonschema 不可用：跳过独立 schema 校验与外部消费者测试', 6;
+}
+
+# ---------- 6) tools/corpus-ast.raku（小语料夹具 + known-fail 归类） ----------
+{
+    my $tiny = $tmp.add('corpus');
+    $tiny.add('lib').mkdir(:parents);
+    $tiny.add('lib/Good.rakumod').spurt(
+        "unit module Good;\nsub f(Int \$x --> Int) \{ \$x + 1 \}\n", :enc('utf8'));
+    $tiny.add('bad.raku').spurt("sub foo( \{\n", :enc('utf8'));
+    my $forgive = $tmp.add('known-fail.txt');
+    $forgive.spurt("# known fail\nbad.raku\n", :enc('utf8'));
+    my $report = $tmp.add('corpus-report.json');
+    my %r = run-cmd($raku, $root.add('tools/corpus-ast.raku').Str,
+        '--roots=tiny=' ~ $tiny.Str, '--corpus=tiny', '--jobs=2',
+        '--forgiving=' ~ $forgive.Str, '--json=' ~ $report.Str);
+    is %r<exitcode>, 0, 'corpus-ast tiny 语料 exit 0（known-fail 归类）';
+    ok $report.f, 'corpus-ast 写出 JSON 报告';
+    my $j = from-json($report.slurp(:enc('utf8')));
+    is $j<schema>, 'reku-corpus-ast-1', 'corpus-ast 报告 schema';
+    ok $j<ok>, 'corpus-ast 报告 ok=true';
+    my $c = $j<corpora><tiny>;
+    is $c<files>, 2, 'corpus-ast tiny files=2';
+    is $c<parsed>, 1, 'corpus-ast tiny parsed=1';
+    is $c<parse_errors>, 1, 'corpus-ast tiny parse_errors=1';
+    is $c<known_fail>, 1, 'corpus-ast tiny known_fail=1';
+    is $c<unexpected_fail>, 0, 'corpus-ast tiny unexpected_fail=0';
+    is $c<roundtrip_ok>, 1, 'corpus-ast tiny roundtrip_ok=1';
+}
+
+done-testing;

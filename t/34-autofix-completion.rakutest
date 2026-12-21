@@ -1,0 +1,157 @@
+use Test;
+use lib 'lib';
+use JSON::Fast;
+
+# v1.24.0 —— 自动修复/迁移收尾：
+#   tools/corpus-autofix.raku 全语料 dry-run 零误伤回归
+#   GitHub Action 模板 / 迁移指南与示例 / raku-pm migrate-check 包装 /
+#   tools/ecosystem-scan.raku 聚合扫描。
+
+my $root = $*PROGRAM.IO.parent.parent;
+my Str $raku := $*EXECUTABLE.absolute.Str;
+my Str $cli := $root.add('bin/reku.raku').absolute.Str;
+
+my $tmp = $*TMPDIR.add("reku-autofix-completion-{$*PID}-" ~ now.floor);
+$tmp.mkdir(:parents);
+END {
+    if $tmp.d {
+        sub rm(IO::Path $d) {
+            for $d.dir -> $e { $e.d ?? rm($e) !! (try $e.unlink) }
+            try $d.rmdir;
+        }
+        rm($tmp);
+    }
+}
+
+sub run-cmd(*@args --> Hash) {
+    my $p = run |@args, :out, :err;
+    %( exitcode => $p.exitcode, out => $p.out.slurp(:close), err => $p.err.slurp(:close) );
+}
+
+# ---------- 1) 模板/文档/示例存在 ----------
+{
+    my $wf = $root.add('templates/github-action-reku-migrate.yml');
+    ok $wf.f, 'GitHub Action 模板存在';
+    my $text = $wf.slurp(:enc('utf8'));
+    ok $text.contains('reku migrate . --target=6.e --check --json'), 'Action 模板调用 reku migrate --check --json';
+    ok $text.contains('reku check .'), 'Action 模板包含 reku check 门禁';
+    ok $text.contains('upload-artifact'), 'Action 模板上传 JSON 报告';
+    ok $root.add('docs/6E-MIGRATION-GUIDE.md').f, '6.e 迁移指南存在';
+    ok $root.add('examples/6e-migration/before.rakumod').f, '迁移示例 before 存在';
+    ok $root.add('examples/6e-migration/after.rakumod').f, '迁移示例 after 存在';
+}
+
+# ---------- 2) 示例：migrate --check 检出 4 项，--write 后等于 after ----------
+{
+    my $before = $root.add('examples/6e-migration/before.rakumod');
+    my $after = $root.add('examples/6e-migration/after.rakumod');
+    my %r = run-cmd($raku, '-I' ~ $root.add('lib').Str, $cli,
+        'migrate', $before.Str, '--target=6.e', '--check', '--json');
+    is %r<exitcode>, 1, '示例 migrate --check 有 findings exit 1';
+    my $j = from-json(%r<out>);
+    ok $j<ok>, '示例 migrate --check ok=true';
+    is $j<count>, 4, '示例 4 项 safe 迁移';
+    is $j<files>, 1, '示例单文件 files=1';
+
+    my $copy = $tmp.add('before.rakumod');
+    $copy.spurt($before.slurp(:enc('utf8')), :enc('utf8'));
+    my %w = run-cmd($raku, '-I' ~ $root.add('lib').Str, $cli,
+        'migrate', $copy.Str, '--target=6.e', '--write', '--json');
+    is %w<exitcode>, 0, '示例 migrate --write exit 0';
+    is $copy.slurp(:enc('utf8')), $after.slurp(:enc('utf8')), '示例 --write 结果与 after.rakumod 完全一致';
+    my %c2 = run-cmd($raku, '-I' ~ $root.add('lib').Str, $cli,
+        'migrate', $copy.Str, '--target=6.e', '--check', '--json');
+    is %c2<exitcode>, 0, '示例改写后 --check 清零 exit 0';
+    is from-json(%c2<out>)<count>, 0, '示例改写后 count=0';
+}
+
+# ---------- 3) raku-pm migrate-check 包装 ----------
+{
+    my $wrapper = $root.add('tools/raku-pm-migrate-check.raku').Str;
+    my $dirty = $tmp.add('raku-pm-dirty');
+    $dirty.mkdir;
+    $dirty.add('mod.raku').spurt("say 1.perl;\n", :enc('utf8'));
+    my %r = run-cmd($raku, $wrapper, $dirty.Str, '--json');
+    is %r<exitcode>, 1, 'migrate-check 有 safe 项 exit 1';
+    my $j = from-json(%r<out>);
+    is $j<schema>, 'reku-pm-migrate-check-1', 'migrate-check schema';
+    nok $j<ok>, 'migrate-check 有 safe 项 ok=false';
+    is $j<safe>, 1, 'migrate-check safe=1';
+    ok $j<blocked>, 'migrate-check blocked=true';
+
+    my $clean = $tmp.add('raku-pm-clean');
+    $clean.mkdir;
+    $clean.add('ok.raku').spurt("my \$x = 1;\nsay \$x;\n", :enc('utf8'));
+    my %c = run-cmd($raku, $wrapper, $clean.Str, '--json');
+    is %c<exitcode>, 0, 'migrate-check 干净项目 exit 0';
+    my $cj = from-json(%c<out>);
+    ok $cj<ok>, 'migrate-check 干净项目 ok=true';
+    is $cj<total>, 0, 'migrate-check 干净项目 total=0';
+}
+
+# ---------- 4) ecosystem-scan 聚合扫描 ----------
+{
+    my $p1 = $tmp.add('eco-p1');
+    $p1.mkdir;
+    $p1.add('a.raku').spurt("say 1.perl;\nsay \$*PERL.name;\n", :enc('utf8'));
+    my $p2 = $tmp.add('eco-p2');
+    $p2.mkdir;
+    $p2.add('b.raku').spurt("my \$x = 1;\nsay \$x;\n", :enc('utf8'));
+    my $report = $tmp.add('eco-report.json');
+    my %r = run-cmd($raku, $root.add('tools/ecosystem-scan.raku').Str,
+        '--root=p1=' ~ $p1.Str, '--root=p2=' ~ $p2.Str,
+        '--json=' ~ $report.Str);
+    is %r<exitcode>, 0, 'ecosystem-scan exit 0（报告模式）';
+    ok $report.f, 'ecosystem-scan 写出 JSON 报告';
+    my $j = from-json($report.slurp(:enc('utf8')));
+    is $j<schema>, 'reku-ecosystem-scan-1', 'ecosystem-scan schema';
+    ok $j<ok>, 'ecosystem-scan ok=true';
+    is $j<projects>.elems, 2, 'ecosystem-scan projects=2';
+    is $j<totals><findings>, 2, 'ecosystem-scan findings=2';
+    is $j<totals><safe>, 2, 'ecosystem-scan safe=2';
+    is $j<by_recipe><perl-to-raku>, 1, 'ecosystem-scan by_recipe perl-to-raku=1';
+    is $j<by_recipe><perl-var-to-raku>, 1, 'ecosystem-scan by_recipe perl-var-to-raku=1';
+}
+
+# ---------- 5) corpus-autofix.raku 夹具：fix 5 规则 + migrate safe 全通过 ----------
+{
+    my $c = $tmp.add('autofix-corpus');
+    $c.mkdir;
+    ($c.add('lib')).mkdir;
+    $c.add('lib/Tool.rakumod').spurt(q:to/RAKU/, :enc('utf8'));
+unit module Tool;
+our sub helper() is export { 1 }
+RAKU
+    $c.add('main.raku').spurt(q:to/RAKU/, :enc('utf8'));
+use Tool;
+my $x := 1;
+$x = 2;
+my $y = $x.perl;
+say $y;
+say $*PERL.compiler;
+RAKU
+    my $report = $tmp.add('autofix-report.json');
+    my %r = run-cmd($raku, $root.add('tools/corpus-autofix.raku').Str,
+        '--roots=tiny=' ~ $c.Str, '--corpus=tiny', '--jobs=2', '--include-review',
+        '--json=' ~ $report.Str);
+    is %r<exitcode>, 0, 'corpus-autofix tiny exit 0';
+    ok $report.f, 'corpus-autofix 写出 JSON 报告';
+    my $j = from-json($report.slurp(:enc('utf8')));
+    is $j<schema>, 'reku-corpus-autofix-1', 'corpus-autofix schema';
+    ok $j<ok>, 'corpus-autofix ok=true';
+    my $tc = $j<corpora><tiny>;
+    is $tc<files>, 2, 'corpus-autofix tiny files=2';
+    is $tc<parsed>, 2, 'corpus-autofix tiny parsed=2';
+    is $tc<fix><failed_files>, 0, 'corpus-autofix fix failed_files=0';
+    is $tc<fix><changed_files>, 1, 'corpus-autofix fix changed_files=1';
+    ok $tc<fix><applied_rules><bind-then-write> >= 1, 'corpus-autofix 命中 bind-then-write';
+    ok $tc<fix><applied_rules><prefer-bind> >= 1, 'corpus-autofix 命中 prefer-bind';
+    ok $tc<fix><applied_rules><unused-use> >= 1, 'corpus-autofix 命中 unused-use';
+    ok $tc<fix><applied_rules><perl-to-raku> >= 1, 'corpus-autofix 命中 perl-to-raku';
+    ok $tc<fix><applied_rules><perl-var-to-raku> >= 1, 'corpus-autofix 命中 perl-var-to-raku';
+    is $tc<migrate><failed_files>, 0, 'corpus-autofix migrate failed_files=0';
+    ok $tc<migrate><applied> >= 2, 'corpus-autofix migrate applied>=2';
+    is $tc<unexpected_parse>, 0, 'corpus-autofix unexpected_parse=0';
+}
+
+done-testing;

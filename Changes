@@ -1,5 +1,100 @@
 # Changes
 
+## 1.24.0 - 2026-12-21
+
+- **自动修复 / 迁移方向（`docs/AUTO-FIX-ROADMAP.md`）收尾**
+  - **全语料零误伤回归工具 `tools/corpus-autofix.raku`**：对 Reku / raku-pm /
+    Duckula（或 `--roots` 自定义语料、`--corpus=...` 可选 rakuish）执行全语料
+    dry-run 扫描（不写盘）：
+    - 先用 `reku lint --json` 与 `reku migrate --check --json` 取每文件诊断
+      （CLI 内部子进程隔离）；命中项再由干净子进程在内存中应用并验证；
+    - fix：`Reku::Fix::fix-file` 校验 `syntax_ok` / `no_new_findings` /
+      `targeted_fixed` / `idempotent` / `skipped==0`；默认只审计 safe 自动改写，
+      `--include-review` 同时审计 review 级编辑；
+    - migrate：`Reku::Migrate::migrate-source` 在内存中应用 safe（或
+      `--include-review` 时 safe+review）配方，校验语法、幂等、迁移后可解析；
+    - 聚合每语料规则/配方/安全级命中、失败明细，支持 `--json=FILE` 报告与
+      `--forgiving=FILE` 归类 known-fail；CLI 诊断遇 Windows `.precomp` 锁竞争自动
+      串行重试，并忽略测试瞬态 `tmp-*` 目录。
+    - 实测（Reku/raku-pm/Duckula **399 文件**）：解析 399/399、lint findings 2500、
+      migrate findings 6（全 report-only）、fix safe 触发 16 文件 / 18 编辑
+      （`bind-then-write` 17 + `unused-use` 1）全部通过验证闭环，零误伤、零崩溃；
+      2 个 known-fail（Reku `Fmt`/`Rename` 同进程二次 parse 包状态边界，见清单）；
+      报告见 `docs/AUTOFIX-CORPUS-REPORT-2026-12-21.md`。
+  - **生态扫描聚合工具 `tools/ecosystem-scan.raku`**：按 `--root=name=path` /
+    `--list=FILE` 聚合多个发行版的 `reku migrate --target=6.e --check --json`，
+    输出 `schema=reku-ecosystem-scan-1`（projects/findings/by_recipe/by_safety/
+    totals）；Top 100–200 克隆清单可直接喂入。
+  - **raku-pm 可选集成**：新增 `tools/raku-pm-migrate-check.raku`（`migrate-check`
+    包装：safe/review 阻断、`--allow-review`、`--json` 收据、退出码 0/1/2），
+    不修改 raku-pm 核心；用法见指南。
+  - **GitHub Action 模板**：新增 `templates/github-action-reku-migrate.yml`
+    （install Reku → `reku migrate . --target=6.e --check --json` advisory →
+    `reku check .` → 上传 JSON 报告）。
+  - **迁移指南与可执行示例**：新增 `docs/6E-MIGRATION-GUIDE.md`（10 条 6.e 配方、
+    5 条 fix 规则、rename/lazy、CI/raku-pm 集成、边界说明）与
+    `examples/6e-migration/{before,after}.rakumod`（before `migrate --write`
+    逐字节等于 after；`--check` 清零）。
+  - **契约与回归测试**：`t/13-contracts.rakutest` 纳入 `fix`/`migrate`/`rename`
+    （含 `--diff`）/`lazy` JSON 契约（99 断言）；新增
+    `t/34-autofix-completion.rakutest` 覆盖模板/指南/示例/raku-pm 包装/
+    ecosystem-scan/corpus-autofix 夹具（48 断言）。
+  - **边界**：`missing-type` 等无唯一确定改写的诊断保持仅报告；`rename` 仍保持
+    保守边界（方法名需工作区唯一、未做接收者类型推导、不改 `use` 模块名、
+    multi/多声明拒绝）；Top 100–200 外部发行版实际扫描需克隆清单后运行
+    `tools/ecosystem-scan.raku`（本机 4 项目结果见
+    `docs/6E-ECOSYSTEM-READINESS-2026-12-18.md`）。
+  - 版本同步：`META6.json` / README 当前版本 / 本 Changes 同步到 1.24.0。
+
+## 1.23.0 - 2026-12-21
+
+- **AST 工具方向（`docs/AST-TOOLING-ROADMAP.md`）收尾完成**
+  - **A4 `reku ast compare --context[=N]`**：`Reku::AST::Diff` 新增
+    `source-context` / `attach-context`；JSON 的每条差异附 `old_context` /
+    `new_context`（1 基行号、源码文本、`current` 命中标记），文本模式输出
+    `old context:` / `new context:` 块；裸 `--context` 默认前后 3 行，上限 50。
+  - **A6 外部谓词与 Raku++ 交叉诊断**：
+    - `reku ast reduce --predicate-cmd='命令 {file}'`（`Reku::AST::Reduce::predicate-holds` /
+      `reduce-source` 新增 `:$predicate-cmd` / `:$predicate-timeout`）：候选源码写临时文件，
+      命令以文件为最后参数（或模板里的 `{file}`），退出码非 0 视为仍复现失败；每次尝试
+      独立子进程、超时 kill+回收；命令不存在时明确报错（不误判为复现）。结果新增
+      `predicate_kind=external`，并保留 `--out=FILE` 落盘最小复现。
+    - `reku ast explain-error --with-rakupp`（`Reku::AST::Errors::check-with-rakupp`）：
+      可选调用 `rakupp -q -c --json`（可用 `REKU_RAKUPP` 覆盖路径）附带 Raku++ 结构化
+      解析诊断；不可用时返回 `available=false + reason`，不阻断主流程、不新增依赖。
+  - **HTML 查看器增强**（`Reku::AST::Render::render-html`）：源码按行渲染并带行号
+    （`.src-line` / `.ln` / `data-line`），点击节点高亮其源码 span（`<mark>` + 行高亮），
+    点击源码行定位最内层节点并联动树（自动展开祖先）；搜索框支持节点类型 / 字段 /
+    源码文本；树按需展开懒渲染（`renderNode` + `expanded`），大文件不再一次性铺满 DOM；
+    仍为单文件自包含、零外部 URL。
+  - **Schema 快照与独立校验**：新增 `t/snapshots/rakuast-json/{basic,expressions}.{raku,json}`
+    与 `tools/ast-snapshot.raku`（默认校验、`--write` 更新；`Serialize::normalize-snapshot`
+    归一化 compiler 版本/语言级别/源路径，跨 Rakudo 版本稳定）；新增
+    `tools/validate-ast-schema.py` 接入 Python 第三方 `jsonschema`（Draft 2020-12）
+    对快照与 live `reku ast dump` 产物做独立校验（CI 安装 `jsonschema`）。
+  - **非 Raku 外部消费者 demo**：新增 `tools/ast-query.py`（仅 Python 标准库）读取
+    `rakuast-json-1` 文档并按类型/字段/文本查询，证明外部工具桥成立。
+  - **roundtrip 等价归一化 + 干净子进程重解析**（`Reku::AST::Diff`）：
+    `canonical-roundtrip-doc` 仅用于往返对比，归一化 Rakudo DEPARSE 的等价改写
+    （`:$x`↔`:x($x)`、正则空白/单子 Sequence/`'x'`↔`x`、`q{...}` 纯字面量切段、
+    `.Str`↔`$_.Str`、冗余括号、`<anon|N>` 匿名名、空语句）；同进程重解析遇到
+    `unit module` 导出符号碰撞时自动改用干净子进程重解析（保留项目 lib 与
+    `$*PROGRAM`）。普通 `diff-docs` 严格口径不变。
+  - **全语料回归工具**：新增 `tools/corpus-ast.raku`，对 Reku / raku-pm / Duckula
+    （或 `--roots` 自定义语料）逐文件子进程跑 dump → query('*') → compare 自反 →
+    roundtrip，输出每语料统计与 JSON 报告（`--json=FILE`），支持 `--forgiving=FILE`
+    归类 known-fail（含 `.precomp` 锁竞争串行重试）。实测 3 个项目 **395 文件**：
+    解析 395/395、query/compare 自反 0 失败、0 崩溃；roundtrip **392/395 = 99.24%**
+    （目标 ≥95%），剩余 3 个均为 Rakudo DEPARSE 自身缺陷并登记
+    `tools/corpus-ast-known-fail.txt`（Reku `Parse`/`Fmt::Source` 的 `"$name\::$_"`
+    丢反斜杠、raku-pm `Client/Query` 的 `%(...)` 哈希字面量被 deparse 成 `%state %`）；
+    详见 `docs/AST-CORPUS-REPORT-2026-12-21.md`。
+  - **契约测试**：`t/13-contracts.rakutest` 纳入 `ast dump/query/stats/compare/roundtrip/
+    explain-error/reduce` 的 JSON 字段契约；新增 `t/33-ast-completion.rakutest`
+    覆盖以上全部能力（含外部谓词、Raku++ 可选路径、jsonschema 校验、Python 消费者、
+    corpus 工具夹具与 known-fail 归类）。
+  - 版本同步：`META6.json` / README 当前版本 / 本 Changes / AST 路线图状态同步到 1.23.0。
+
 ## 1.22.1 - 2026-12-21
 
 - **`reku -v` 简写**（用户反馈 `reku -v` 报「未知选项：-v」误以为没有

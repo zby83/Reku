@@ -1,15 +1,86 @@
+use JSON::Fast;
 use Reku::Parse;
 
 # =============================================================================
 # Reku::AST::Errors —— 解析错误上下文解释（只读诊断；不改变 Rakudo 无容错解析的事实）。
+# 可选 --with-rakupp：若环境有 Raku++（或 REKU_RAKUPP 指定可执行文件），附带其
+# `rakupp -c --json` 的结构化解析诊断；没有也不影响本功能。
 # =============================================================================
 unit module Reku::AST::Errors;
 
-our sub explain-error(Str:D $file, Str:D $text --> Hash:D) is export {
+my Int $rakupp-seq = 0;
+
+#| 调用 Raku++ 的结构化编译检查；不可用时返回 available=False，不抛错。
+our sub check-with-rakupp(
+    Str:D $text,
+    Str:D :$name = '<input>',
+    Str:D :$bin = '',
+    --> Hash:D
+) is export {
+    my Str $exe = $bin.chars ?? $bin !! (%*ENV<REKU_RAKUPP> // 'rakupp');
+    my Str $tmp-path = $*TMPDIR.add(
+        "reku-rakupp-{$*PID}-" ~ (++$rakupp-seq) ~ '.raku'
+    ).Str;
+    my $tmp = $tmp-path.IO;
+    $tmp.spurt($text, :enc('utf8'));
+    LEAVE { try $tmp.unlink }
+
+    my $proc;
+    my $err;
+    {
+        my $p = try { run $exe, '-q', '-c', '--json', $tmp-path, :out, :err };
+        $err = $!;
+        $proc = $p;
+    }
+    unless $proc.defined && $proc ~~ Proc {
+        my Str $reason = $err.defined ?? $err.message.Str !! '无法启动';
+        return %(
+            available => False,
+            command   => $exe,
+            reason    => $reason,
+        );
+    }
+    my Str $out = $proc.out.slurp(:close);
+    my Str $stderr = $proc.err.slurp(:close);
+    if $proc.exitcode < 0 {
+        return %(
+            available => False,
+            command   => $exe,
+            reason    => "无法启动（exitcode {$proc.exitcode}）",
+        );
+    }
+    my $parsed = try { from-json($out) };
+    my @findings = $parsed ~~ Positional ?? $parsed.List !! ();
+    my Str $ver = '';
+    {
+        my $vp = try { run $exe, '--version', :out, :err };
+        if $vp.defined && $vp ~~ Proc {
+            $ver = $vp.out.slurp(:close).trim.lines.head // '';
+            try $vp.err.slurp(:close);
+        }
+    }
+    my Str $trimmed-err = $stderr.trim;
+    %(
+        available => True,
+        command   => $exe,
+        version   => $ver,
+        exitcode  => $proc.exitcode,
+        ok        => $proc.exitcode == 0,
+        findings  => @findings.List,
+        stderr    => ($trimmed-err.chars > 500 ?? $trimmed-err.substr(0, 500) ~ '...' !! $trimmed-err),
+    );
+}
+
+our sub explain-error(
+    Str:D $file,
+    Str:D $text,
+    Bool :$with-rakupp = False,
+    --> Hash:D
+) is export {
     my $parsed = try { Reku::Parse::parse($text, :name($file)) };
     my $err = $!;
     if $parsed.defined {
-        return %(
+        my %ok = %(
             schema    => 'rakuast-json-1',
             ok        => True,
             kind      => 'explain-error',
@@ -17,6 +88,8 @@ our sub explain-error(Str:D $file, Str:D $text --> Hash:D) is export {
             parseable => True,
             message   => '解析成功，无错误',
         );
+        %ok<rakupp> = check-with-rakupp($text, :name($file)) if $with-rakupp;
+        return %ok;
     }
 
     my Str $msg = $err.defined ?? $err.message.Str !! '解析失败';
@@ -86,7 +159,7 @@ our sub explain-error(Str:D $file, Str:D $text --> Hash:D) is export {
     }
 
     my Str $first = $msg.lines[0] // $msg;
-    %(
+    my %res = %(
         schema               => 'rakuast-json-1',
         ok                   => False,
         kind                 => 'explain-error',
@@ -100,4 +173,6 @@ our sub explain-error(Str:D $file, Str:D $text --> Hash:D) is export {
         pointer_line         => $line,
         last_parseable_line  => $last-parseable,
     );
+    %res<rakupp> = check-with-rakupp($text, :name($file)) if $with-rakupp;
+    %res;
 }

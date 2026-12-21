@@ -125,17 +125,22 @@ sub usage(--> Nil) {
       ast stats <文件|目录> [--top=N] [--json]  AST 节点类型/稳定性/缺失 range 统计
       ast at <文件:行:列>        定位最内层节点（行列 1 基，输出带祖先链）
       ast show <文件> <id|路径>  按 id 或点分路径查看节点
-      ast compare <a> <b>        结构化对比两文件（忽略 range/空白；有差异退出码 1）
+      ast compare <a> <b>        结构化对比两文件（忽略 range/空白；有差异退出码 1；
+                                  --context=N 或 --context 附源码上下文，默认前后 3 行）
       ast roundtrip <文件|目录>   .AST → .DEPARSE → .AST 结构往返检查（--forgiving=FILE）
-      ast explain-error <文件>    解析错误上下文诊断（不改变 Rakudo 报错行为）
-      ast reduce <文件>           最小复现 reducer（--kind=parse-error|deparse-fail|roundtrip-fail）
+      ast explain-error <文件>    解析错误上下文诊断（不改变 Rakudo 报错行为；
+                                  --with-rakupp 附带 Raku++ 结构化诊断，可选不依赖）
+      ast reduce <文件>           最小复现 reducer（--kind=parse-error|deparse-fail|roundtrip-fail；
+                                  --predicate-cmd='命令 \{file\}' 外部谓词，退出码非 0 视为复现；
+                                  --max-seconds=N / --out=FILE）
       migrate <文件|目录>         6.e 迁移配方（--target=6.e；--check 只检查；--write 落盘；
                                   --safe-only / --unsafe / --rules=a,b / --diff / --json；
                                   安全自动改写 + report-only 报告，支持目录批量）
       rename <旧名> <新名> [目录] 保守重命名（Reku::Workspace 索引；词法变量 / 属性
                                   （\$.x/\$!x）/ 跨文件导出 sub / class / role / method /
                                   submethod；Package::name 限定；--at=<文件:行:列> <新名>
-                                  按声明位置重命名；--write 落盘，默认 dry-run；--json）
+                                  按声明位置重命名；--write 落盘，默认 dry-run；
+                                  --diff 显示 unified diff（文本模式默认已带）；--json）
       lazy <文件|目录>            延迟加载 codemod（保守：顶层独立 use、无导出/无编译期
                                   副作用/仅 routine body 限定调用时移入 require；其余只
                                   review；--check 有候选 exit 1；--write 落盘；--diff；--json）
@@ -177,7 +182,8 @@ sub parse-args(@args --> Hash) {
             :format('json'), :compact(False), :span(False),
             :stats(False), :stable-only(False), :with-span(False),
             :limit(0), :top(20), :forgiving(''), :profile-suggest(False),
-            :kind('parse-error'), :max-seconds(30), :target('6.e'),
+            :kind('parse-error'), :max-seconds(30), :predicate-cmd(''),
+            :with-rakupp(False), :context(0), :target('6.e'),
             :rules(''), :safe-only(False), :unsafe(False),
             :dry-run(False), :diff(False), :at(''),
             :ast-sub(''), :ast-args([]);
@@ -224,11 +230,14 @@ sub parse-args(@args --> Hash) {
             when '--profile-suggest' { %o<profile-suggest> = True; %explicit<profile-suggest> = True }
             when /^ '--limit=' (\d+) $/ { %o<limit> = +$0; %explicit<limit> = True }
             when /^ '--top=' (\d+) $/   { %o<top> = +$0; %explicit<top> = True }
+            when '--context' { %o<context> = 3; %explicit<context> = True }
             when /^ '--context=' (\d+) $/ { %o<context> = +$0; %explicit<context> = True }
             when /^ '--forgiving=' (.+) $/ { %o<forgiving> = ~$0; %explicit<forgiving> = True }
             when '--ignore-comments' { %o<ignore-comments> = True; %explicit<ignore-comments> = True }
             when /^ '--kind=' (.+) $/ { %o<kind> = ~$0; %explicit<kind> = True }
             when /^ '--max-seconds=' (\d+) $/ { %o<max-seconds> = +$0; %explicit<max-seconds> = True }
+            when /^ '--predicate-cmd=' (.*) $/ { %o<predicate-cmd> = ~$0; %explicit<predicate-cmd> = True }
+            when '--with-rakupp' { %o<with-rakupp> = True; %explicit<with-rakupp> = True }
             when /^ '--target=' (.+) $/ { %o<target> = ~$0; %explicit<target> = True }
             when /^ '--at=' (.+) $/ { %o<at> = ~$0; %explicit<at> = True }
             when /^ '--root=' (.+) $/ { %o<dir> = ~$0; %explicit<root> = True }
@@ -1034,6 +1043,35 @@ sub cmd-ast(%o --> Int) {
         );
     }
 
+    my sub say-context(Str:D $label, $items --> Nil) {
+        return unless $items.defined && @($items).elems;
+        say "  {$label} context:";
+        for @($items) -> $c {
+            my Str $mark = $c<current> ?? '>' !! ' ';
+            say sprintf('    %s %4d | %s', $mark, $c<line>, $c<text>);
+        }
+    }
+
+    my sub say-rakupp($res --> Nil) {
+        return unless ($res<rakupp> // Any).defined;
+        my $rk = $res<rakupp>;
+        if $rk<available> {
+            my @findings = @($rk<findings> // ());
+            my Str $ver = ($rk<version> // '').Str;
+            my Str $vlabel = $ver.chars ?? $ver !! 'available';
+            say "  rakupp: {$vlabel} exit={$rk<exitcode>} findings={@findings.elems}";
+            for @findings -> $f {
+                my Str $ln = ($f<line> // '?').Str;
+                my Str $msg = ($f<message> // $f.raku).Str;
+                say "    rakupp line {$ln}: {$msg}";
+            }
+        }
+        else {
+            my Str $reason = ($rk<reason> // 'not found').Str;
+            say "  rakupp: unavailable ({$reason})";
+        }
+    }
+
     unless $sub.chars {
         return fail('ast 需要子命令：dump / query / at / show', 2);
     }
@@ -1359,7 +1397,7 @@ sub cmd-ast(%o --> Int) {
             return fail("文件不存在：$file", 2) unless $file.IO.e && $file.IO.f;
             my $text = try { $file.IO.slurp(:enc<utf8>) };
             return fail("读取失败：$file", 2) unless $text.defined;
-            my $res = try { Reku::AST::Errors::explain-error($file, $text) };
+            my $res = try { Reku::AST::Errors::explain-error($file, $text, :with-rakupp(?%o<with-rakupp>)) };
             my $eerr = $!;
             return fail("explain-error 失败：{$eerr.message}", 2) if $eerr.defined;
             if $as-json {
@@ -1367,6 +1405,7 @@ sub cmd-ast(%o --> Int) {
             }
             elsif $res<parseable> {
                 say "parseable: $file（解析成功，无语法错误）";
+                say-rakupp($res);
             }
             else {
                 say "source: $file";
@@ -1379,6 +1418,7 @@ sub cmd-ast(%o --> Int) {
                 if ($res<last_parseable_line> // 0) > 0 {
                     say "  last parseable prefix: lines 1..{$res<last_parseable_line>}";
                 }
+                say-rakupp($res);
             }
             return 0;
         }
@@ -1391,9 +1431,11 @@ sub cmd-ast(%o --> Int) {
             unless $kind eq any <parse-error deparse-fail roundtrip-fail> {
                 return fail("未知 --kind：$kind（可选 parse-error / deparse-fail / roundtrip-fail）", 2);
             }
+            my Str $pcmd = (%o<predicate-cmd> // '').Str;
             my $text = try { $file.IO.slurp(:enc<utf8>) };
             return fail("读取失败：$file", 2) unless $text.defined;
-            my $res = try { Reku::AST::Reduce::reduce-source($text, :name($file), :kind($kind), :max-seconds(%o<max-seconds>)) };
+            my $res = try { Reku::AST::Reduce::reduce-source($text, :name($file), :kind($kind),
+                :max-seconds(%o<max-seconds>), :predicate-cmd($pcmd)) };
             my $rerr = $!;
             return fail("reduce 失败：{$rerr.message}", 2) if $rerr.defined;
             if $as-json {
@@ -1432,6 +1474,12 @@ sub cmd-ast(%o --> Int) {
             my $da = Reku::AST::Serialize::serialize($pa);
             my $db = Reku::AST::Serialize::serialize($pb);
             my $diff = Reku::AST::Diff::diff-docs($da, $db);
+            my Int $ctx = (%o<context> // 0).Int;
+            $ctx = 50 if $ctx > 50;
+            if $ctx > 0 {
+                $diff = Reku::AST::Diff::attach-context($diff,
+                    :old-text($pa.text), :new-text($pb.text), :context($ctx));
+            }
             if $as-json {
                 my %out = $diff.Hash;
                 %out<schema> = 'rakuast-json-1';
@@ -1439,6 +1487,7 @@ sub cmd-ast(%o --> Int) {
                 %out<kind> = 'diff';
                 %out<a> = $fa;
                 %out<b> = $fb;
+                %out<context> = $ctx if $ctx > 0;
                 say to-json(%out, :sorted-keys);
             }
             else {
@@ -1446,10 +1495,26 @@ sub cmd-ast(%o --> Int) {
                 for @($diff<changed>) -> $e {
                     say "  changed {$e<type> // ($e<old_type> // '')} {$e<old_path>} -> {$e<new_path>}"
                       ~ ($e<change> eq 'fields' ?? " fields {$e<old_fields>.raku} => {$e<new_fields>.raku}" !! " type {$e<old_type>} => {$e<new_type>}");
+                    if $ctx > 0 {
+                        say-context('old', $e<old_context>);
+                        say-context('new', $e<new_context>);
+                    }
                 }
-                for @($diff<moved>) -> $e { say "  moved {$e<type>} {$e<old_path>} -> {$e<new_path>}" }
-                for @($diff<removed>) -> $e { say "  removed {$e<type>} {$e<old_path>}" }
-                for @($diff<added>) -> $e { say "  added {$e<type>} {$e<new_path>}" }
+                for @($diff<moved>) -> $e {
+                    say "  moved {$e<type>} {$e<old_path>} -> {$e<new_path>}";
+                    if $ctx > 0 {
+                        say-context('old', $e<old_context>);
+                        say-context('new', $e<new_context>);
+                    }
+                }
+                for @($diff<removed>) -> $e {
+                    say "  removed {$e<type>} {$e<old_path>}";
+                    say-context('old', $e<old_context>) if $ctx > 0;
+                }
+                for @($diff<added>) -> $e {
+                    say "  added {$e<type>} {$e<new_path>}";
+                    say-context('new', $e<new_context>) if $ctx > 0;
+                }
                 say "counts: added={$diff<counts><added>} removed={$diff<counts><removed>} changed={$diff<counts><changed>} moved={$diff<counts><moved>}";
             }
             return $diff<equal> ?? 0 !! 1;

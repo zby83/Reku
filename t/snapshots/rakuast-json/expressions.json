@@ -1,0 +1,776 @@
+{
+  "compiler": {
+    "language_level": "snapshot",
+    "name": "rakudo",
+    "version": "snapshot"
+  },
+  "nodes": [
+    {
+      "children": [
+        1,
+        4,
+        32,
+        33,
+        34,
+        35
+      ],
+      "fields": {
+      },
+      "id": 0,
+      "parent": null,
+      "range": {
+        "end": [
+          3,
+          1
+        ],
+        "from": 0,
+        "start": [
+          0,
+          0
+        ],
+        "to": 46
+      },
+      "stability": "stable",
+      "type": "RakuAST::CompUnit"
+    },
+    {
+      "children": [
+        2
+      ],
+      "fields": {
+      },
+      "id": 1,
+      "parent": 0,
+      "range": null,
+      "stability": "stable",
+      "type": "RakuAST::Block"
+    },
+    {
+      "children": [
+        3
+      ],
+      "fields": {
+      },
+      "id": 2,
+      "parent": 1,
+      "range": null,
+      "stability": "stable",
+      "type": "RakuAST::Blockoid"
+    },
+    {
+      "children": [
+      ],
+      "fields": {
+      },
+      "id": 3,
+      "parent": 2,
+      "range": null,
+      "stability": "stable",
+      "type": "RakuAST::StatementList"
+    },
+    {
+      "children": [
+        5,
+        17
+      ],
+      "fields": {
+      },
+      "id": 4,
+      "parent": 0,
+      "range": {
+        "end": [
+          3,
+          1
+        ],
+        "from": 0,
+        "start": [
+          0,
+          0
+        ],
+        "to": 46
+      },
+      "stability": "stable",
+      "type": "RakuAST::StatementList"
+    },
+    {
+      "children": [
+        6
+      ],
+      "fields": {
+      },
+      "id": 5,
+      "parent": 4,
+      "range": {
+        "end": [
+          0,
+          17
+        ],
+        "from": 0,
+        "start": [
+          0,
+          0
+        ],
+        "to": 17
+      },
+      "stability": "stable",
+      "type": "RakuAST::Statement::Expression"
+    },
+    {
+      "children": [
+        7
+      ],
+      "fields": {
+        "has-initializer": true,
+        "name": "$x",
+        "scope": "my",
+        "sigil": "$",
+        "twigil": ""
+      },
+      "id": 6,
+      "parent": 5,
+      "range": {
+        "end": [
+          0,
+          17
+        ],
+        "from": 0,
+        "start": [
+          0,
+          0
+        ],
+        "to": 17
+      },
+      "stability": "stable",
+      "type": "RakuAST::VarDeclaration::Simple"
+    },
+    {
+      "children": [
+        8
+      ],
+      "fields": {
+      },
+      "id": 7,
+      "parent": 6,
+      "range": {
+        "end": [
+          0,
+          17
+        ],
+        "from": 6,
+        "start": [
+          0,
+          6
+        ],
+        "to": 17
+      },
+      "stability": "stable",
+      "type": "RakuAST::Initializer::Assign"
+    },
+    {
+      "children": [
+        9,
+        10
+      ],
+      "fields": {
+        "operator": "+"
+      },
+      "id": 8,
+      "parent": 7,
+      "range": {
+        "end": [
+          0,
+          17
+        ],
+        "from": 8,
+        "start": [
+          0,
+          8
+        ],
+        "to": 17
+      },
+      "stability": "stable",
+      "type": "RakuAST::ApplyInfix"
+    },
+    {
+      "children": [
+      ],
+      "fields": {
+        "operator": "+"
+      },
+      "id": 9,
+      "parent": 8,
+      "range": {
+        "end": [
+          0,
+          11
+        ],
+        "from": 10,
+        "start": [
+          0,
+          10
+        ],
+        "to": 11
+      },
+      "stability": "stable",
+      "type": "RakuAST::Infix"
+    },
+    {
+      "children": [
+        11,
+        12
+      ],
+      "fields": {
+      },
+      "id": 10,
+      "parent": 8,
+      "range": {
+        "end": [
+          0,
+          17
+        ],
+        "from": 8,
+        "start": [
+          0,
+          8
+        ],
+        "to": 17
+      },
+      "stability": "stable",
+      "type": "RakuAST::ArgList"
+    },
+    {
+      "children": [
+      ],
+      "fields": {
+        "value": 1
+      },
+      "id": 11,
+      "parent": 10,
+      "range": {
+        "end": [
+          0,
+          9
+        ],
+        "from": 8,
+        "start": [
+          0,
+          8
+        ],
+        "to": 9
+      },
+      "stability": "stable",
+      "type": "RakuAST::IntLiteral"
+    },
+    {
+      "children": [
+        13,
+        14
+      ],
+      "fields": {
+        "operator": "*"
+      },
+      "id": 12,
+      "parent": 10,
+      "range": {
+        "end": [
+          0,
+          17
+        ],
+        "from": 12,
+        "start": [
+          0,
+          12
+        ],
+        "to": 17
+      },
+      "stability": "stable",
+      "type": "RakuAST::ApplyInfix"
+    },
+    {
+      "children": [
+      ],
+      "fields": {
+        "operator": "*"
+      },
+      "id": 13,
+      "parent": 12,
+      "range": {
+        "end": [
+          0,
+          15
+        ],
+        "from": 14,
+        "start": [
+          0,
+          14
+        ],
+        "to": 15
+      },
+      "stability": "stable",
+      "type": "RakuAST::Infix"
+    },
+    {
+      "children": [
+        15,
+        16
+      ],
+      "fields": {
+      },
+      "id": 14,
+      "parent": 12,
+      "range": {
+        "end": [
+          0,
+          17
+        ],
+        "from": 12,
+        "start": [
+          0,
+          12
+        ],
+        "to": 17
+      },
+      "stability": "stable",
+      "type": "RakuAST::ArgList"
+    },
+    {
+      "children": [
+      ],
+      "fields": {
+        "value": 2
+      },
+      "id": 15,
+      "parent": 14,
+      "range": {
+        "end": [
+          0,
+          13
+        ],
+        "from": 12,
+        "start": [
+          0,
+          12
+        ],
+        "to": 13
+      },
+      "stability": "stable",
+      "type": "RakuAST::IntLiteral"
+    },
+    {
+      "children": [
+      ],
+      "fields": {
+        "value": 3
+      },
+      "id": 16,
+      "parent": 14,
+      "range": {
+        "end": [
+          0,
+          17
+        ],
+        "from": 16,
+        "start": [
+          0,
+          16
+        ],
+        "to": 17
+      },
+      "stability": "stable",
+      "type": "RakuAST::IntLiteral"
+    },
+    {
+      "children": [
+        18,
+        23
+      ],
+      "id": 17,
+      "parent": 4,
+      "range": {
+        "end": [
+          3,
+          1
+        ],
+        "from": 19,
+        "start": [
+          1,
+          0
+        ],
+        "to": 46
+      },
+      "type": "RakuAST::Statement::If",
+      "unsupported": true
+    },
+    {
+      "children": [
+        19,
+        20
+      ],
+      "fields": {
+        "operator": ">"
+      },
+      "id": 18,
+      "parent": 17,
+      "range": {
+        "end": [
+          1,
+          9
+        ],
+        "from": 22,
+        "start": [
+          1,
+          3
+        ],
+        "to": 28
+      },
+      "stability": "stable",
+      "type": "RakuAST::ApplyInfix"
+    },
+    {
+      "children": [
+      ],
+      "fields": {
+        "operator": ">"
+      },
+      "id": 19,
+      "parent": 18,
+      "range": {
+        "end": [
+          1,
+          7
+        ],
+        "from": 25,
+        "start": [
+          1,
+          6
+        ],
+        "to": 26
+      },
+      "stability": "stable",
+      "type": "RakuAST::Infix"
+    },
+    {
+      "children": [
+        21,
+        22
+      ],
+      "fields": {
+      },
+      "id": 20,
+      "parent": 18,
+      "range": {
+        "end": [
+          1,
+          9
+        ],
+        "from": 22,
+        "start": [
+          1,
+          3
+        ],
+        "to": 28
+      },
+      "stability": "stable",
+      "type": "RakuAST::ArgList"
+    },
+    {
+      "children": [
+      ],
+      "fields": {
+        "name": "$x"
+      },
+      "id": 21,
+      "parent": 20,
+      "range": {
+        "end": [
+          1,
+          5
+        ],
+        "from": 22,
+        "start": [
+          1,
+          3
+        ],
+        "to": 24
+      },
+      "stability": "stable",
+      "type": "RakuAST::Var::Lexical"
+    },
+    {
+      "children": [
+      ],
+      "fields": {
+        "value": 3
+      },
+      "id": 22,
+      "parent": 20,
+      "range": {
+        "end": [
+          1,
+          9
+        ],
+        "from": 27,
+        "start": [
+          1,
+          8
+        ],
+        "to": 28
+      },
+      "stability": "stable",
+      "type": "RakuAST::IntLiteral"
+    },
+    {
+      "children": [
+        24
+      ],
+      "fields": {
+      },
+      "id": 23,
+      "parent": 17,
+      "range": {
+        "end": [
+          3,
+          1
+        ],
+        "from": 29,
+        "start": [
+          1,
+          10
+        ],
+        "to": 46
+      },
+      "stability": "stable",
+      "type": "RakuAST::Block"
+    },
+    {
+      "children": [
+        25
+      ],
+      "fields": {
+      },
+      "id": 24,
+      "parent": 23,
+      "range": {
+        "end": [
+          3,
+          1
+        ],
+        "from": 29,
+        "start": [
+          1,
+          10
+        ],
+        "to": 46
+      },
+      "stability": "stable",
+      "type": "RakuAST::Blockoid"
+    },
+    {
+      "children": [
+        26
+      ],
+      "fields": {
+      },
+      "id": 25,
+      "parent": 24,
+      "range": {
+        "end": [
+          2,
+          13
+        ],
+        "from": 35,
+        "start": [
+          2,
+          4
+        ],
+        "to": 44
+      },
+      "stability": "stable",
+      "type": "RakuAST::StatementList"
+    },
+    {
+      "children": [
+        27
+      ],
+      "fields": {
+      },
+      "id": 26,
+      "parent": 25,
+      "range": {
+        "end": [
+          2,
+          12
+        ],
+        "from": 35,
+        "start": [
+          2,
+          4
+        ],
+        "to": 43
+      },
+      "stability": "stable",
+      "type": "RakuAST::Statement::Expression"
+    },
+    {
+      "children": [
+        28,
+        29
+      ],
+      "fields": {
+        "name": "say"
+      },
+      "id": 27,
+      "parent": 26,
+      "range": {
+        "end": [
+          2,
+          12
+        ],
+        "from": 35,
+        "start": [
+          2,
+          4
+        ],
+        "to": 43
+      },
+      "stability": "stable",
+      "type": "RakuAST::Call::Name::WithoutParentheses"
+    },
+    {
+      "children": [
+      ],
+      "fields": {
+        "name": "say"
+      },
+      "id": 28,
+      "parent": 27,
+      "range": {
+        "end": [
+          2,
+          7
+        ],
+        "from": 35,
+        "start": [
+          2,
+          4
+        ],
+        "to": 38
+      },
+      "stability": "stable",
+      "type": "RakuAST::Name"
+    },
+    {
+      "children": [
+        30
+      ],
+      "fields": {
+      },
+      "id": 29,
+      "parent": 27,
+      "range": {
+        "end": [
+          2,
+          12
+        ],
+        "from": 39,
+        "start": [
+          2,
+          8
+        ],
+        "to": 43
+      },
+      "stability": "stable",
+      "type": "RakuAST::ArgList"
+    },
+    {
+      "children": [
+        31
+      ],
+      "fields": {
+        "segments": 1
+      },
+      "id": 30,
+      "parent": 29,
+      "range": {
+        "end": [
+          2,
+          12
+        ],
+        "from": 39,
+        "start": [
+          2,
+          8
+        ],
+        "to": 43
+      },
+      "stability": "stable",
+      "type": "RakuAST::QuotedString"
+    },
+    {
+      "children": [
+      ],
+      "fields": {
+        "value": "hi"
+      },
+      "id": 31,
+      "parent": 30,
+      "range": {
+        "end": [
+          2,
+          11
+        ],
+        "from": 40,
+        "start": [
+          2,
+          9
+        ],
+        "to": 42
+      },
+      "stability": "stable",
+      "type": "RakuAST::StrLiteral"
+    },
+    {
+      "children": [
+      ],
+      "id": 32,
+      "parent": 0,
+      "range": null,
+      "type": "RakuAST::VarDeclaration::Implicit::Doc::Pod",
+      "unsupported": true
+    },
+    {
+      "children": [
+      ],
+      "id": 33,
+      "parent": 0,
+      "range": null,
+      "type": "RakuAST::VarDeclaration::Implicit::Doc::Data",
+      "unsupported": true
+    },
+    {
+      "children": [
+      ],
+      "id": 34,
+      "parent": 0,
+      "range": null,
+      "type": "RakuAST::VarDeclaration::Implicit::Doc::Finish",
+      "unsupported": true
+    },
+    {
+      "children": [
+      ],
+      "id": 35,
+      "parent": 0,
+      "range": null,
+      "type": "RakuAST::VarDeclaration::Implicit::Doc::Rakudoc",
+      "unsupported": true
+    }
+  ],
+  "root": 0,
+  "schema": "rakuast-json-1",
+  "source": {
+    "chars": 47,
+    "path": "<sample>",
+    "sha1": "46b43e17aa3dd6b3510eddca2d86f5c9242a6c37"
+  }
+}

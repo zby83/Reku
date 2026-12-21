@@ -3,7 +3,7 @@
 **Raku 语言的静态工具集**——解析、检查、格式化、渐进类型检查。
 渐进式路线：100% 保留原生语法，不碰语言核心，只补工具。
 
-**当前版本：1.22.1**（以 `META6.json` 为唯一事实来源）
+**当前版本：1.24.0**（以 `META6.json` 为唯一事实来源）
 
     raku-pm install Reku
 
@@ -24,11 +24,11 @@
 | `Reku::AST::Schema` | `rakuast-json-1` 稳定子集分级（stable/provisional/unsupported）与字段投影表 | ✅ v1.7.0 |
 | `Reku::AST::Serialize` | RakuAST 结构视图序列化（JSON / JSONL / 文本树；range/span；`reku ast dump`） | ✅ v1.7.0 |
 | `Reku::AST::Query` | AST 查询/定位（selector、`reku ast query/at/show`） | ✅ v1.8.0 |
-| `Reku::AST::Diff` | 结构化 AST 对比与 `.AST→.DEPARSE→.AST` 往返检查（`reku ast compare/roundtrip`） | ✅ v1.8.0 |
+| `Reku::AST::Diff` | 结构化 AST 对比（`compare --context` 附源码上下文）与 `.AST→.DEPARSE→.AST` 往返检查（`reku ast compare/roundtrip`） | ✅ v1.23.0 |
 | `Reku::Edit` | 统一文本编辑模型（TextEdit / apply-edits / 冲突检测 / unified diff） | ✅ v1.8.0 |
-| `Reku::AST::Render` | AST 渲染：tree / dot / mermaid / 自包含 HTML 查看器（`reku ast dump --format=...`） | ✅ v1.9.0 |
-| `Reku::AST::Errors` | 解析错误上下文诊断（`reku ast explain-error`） | ✅ v1.9.0 |
-| `Reku::AST::Reduce` | 最小复现 reducer（`reku ast reduce --kind=parse-error|deparse-fail|roundtrip-fail`） | ✅ v1.9.0 |
+| `Reku::AST::Render` | AST 渲染：tree / dot / mermaid / 自包含 HTML 查看器（行号、源码联动、搜索、懒渲染） | ✅ v1.23.0 |
+| `Reku::AST::Errors` | 解析错误上下文诊断（`reku ast explain-error`；`--with-rakupp` 可选 Raku++ 交叉诊断） | ✅ v1.23.0 |
+| `Reku::AST::Reduce` | 最小复现 reducer（内置 parse-error/deparse-fail/roundtrip-fail + `--predicate-cmd` 外部谓词） | ✅ v1.23.0 |
 | `Reku::AST::Stats` | AST 节点类型/稳定性/缺失 range 统计（文件或目录批量，`reku ast stats` / `ast dump --stats`） | ✅ v1.16.0 |
 | `Reku::AST::Shell` | 交互/管道 AST REPL（`reku ast shell [文件]`：`.load`/`query`/`node`/`deparse`/`tree`/`.quit`） | ✅ v1.16.0 |
 | `Reku::Fix` | 修复引擎：5 条规则（`bind-then-write` safe；`unused-use` 纯声明模块 safe / 否则 review；`prefer-bind` review；`perl-to-raku` safe；`perl-var-to-raku` safe）+ 诊断→TextEdit 规划 + 重解析/重跑 lint/幂等闭环（`reku fix` 默认 dry-run，`--write` 落盘，`--unsafe` 应用 review；`--rules`/`--safe-only`/`--diff`/`--json`/`--staged`） | ✅ v1.13.0 |
@@ -38,9 +38,17 @@
 | `Reku::Lazy` / `reku lazy` | P4 保守延迟加载 codemod：顶层 `use Mod;` 仅在 Mod 无导出/无编译期副作用/文件内仅 routine body 内 `Mod::call` 引用时自动改（移除 use + routine 开头 `require Mod;`，子进程 Parse 验证）；其余（导出符号/类型引用/顶层引用/BEGIN 等）只输出 review 原因；`--check/--write/--diff/--json` | ✅ v1.19.0 |
 | `Reku::Reach::deps-graph` / `reku deps` | 项目级模块依赖图（`modules.deps` + `reverse_dependencies`；支持 `require ::("...")` 与编译期解析；供 Precache P3 消费） | ✅ v1.11.0 |
 | `tools/corpus-regress.raku` | 全语料零误报回归（raku-pm + Duckula，types 双档 + 可选 lint，`--json` 报告） | ✅ v0.6.0 |
+| `tools/corpus-ast.raku` | AST 全语料回归（Reku/raku-pm/Duckula dump+query+compare 自反+roundtrip；`--forgiving` known-fail；`--json` 报告） | ✅ v1.23.0 |
+| `tools/ast-snapshot.raku` | `t/snapshots/rakuast-json/` schema 快照校验 / `--write` 更新 | ✅ v1.23.0 |
+| `tools/validate-ast-schema.py` | Python `jsonschema`（Draft 2020-12）独立校验 `rakuast-json-1` 文档 | ✅ v1.23.0 |
+| `tools/ast-query.py` | 非 Raku 外部消费者 demo：Python 标准库查询 `rakuast-json-1` | ✅ v1.23.0 |
 | `tools/corpus-check-fork.raku` | fork 版真实语料审计（每文件一子进程，G2 假绿修复后的口径） | ✅ v1.0.0 |
 | `tools/corpus-fmt-idempotent.raku` | fmt 幂等性回归（第二遍 changed=False） | ✅ v1.0.0 |
 | `tools/install-hooks.raku` | 预提交钩子安装（`reku lint --staged`；`--remove` 卸载） | ✅ v0.6.0 |
+| `tools/corpus-autofix.raku` | 自动修复/迁移全语料 dry-run 零误伤回归（5 条 fix 规则 + 10 条 migrate 配方内存应用/验证闭环；`--json`） | ✅ v1.24.0 |
+| `tools/ecosystem-scan.raku` | 多发行版 6.e 就绪度聚合扫描（`--root=name=path`/`--list=FILE`，`schema=reku-ecosystem-scan-1`） | ✅ v1.24.0 |
+| `tools/raku-pm-migrate-check.raku` | raku-pm 可选 `migrate-check` 包装（safe/review 阻断、`--allow-review`、`--json`） | ✅ v1.24.0 |
+| `templates/github-action-reku-migrate.yml` | GitHub Action 模板（`reku migrate --check --json` advisory + `reku check` + 报告 artifact） | ✅ v1.24.0 |
 
 ## 路线图（对齐 mypy 的 Raku 版）
 

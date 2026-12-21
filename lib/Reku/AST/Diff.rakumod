@@ -15,6 +15,19 @@ use Reku::AST::Query;
 # =============================================================================
 unit module Reku::AST::Diff;
 
+my Int $rt-seq = 0;
+my constant RT-CHILD = q:to/DRIVER/;
+use JSON::Fast;
+use Reku::Parse;
+use Reku::AST::Serialize;
+my Str $text = @*ARGS[0].IO.slurp(:enc('utf8'));
+my Str $name = @*ARGS[1];
+my Str $orig = @*ARGS[2];
+my $*PROGRAM = $orig.IO;
+my $parsed = Reku::Parse::parse($text, :name($name));
+print to-json(Reku::AST::Serialize::serialize($parsed), :!pretty);
+DRIVER
+
 sub fields-json($node --> Str:D) {
     to-json(($node<fields> // %()), :sorted-keys, :!pretty);
 }
@@ -230,6 +243,285 @@ our sub equal-docs($a, $b --> Bool:D) is export {
     diff-docs($a, $b)<equal>;
 }
 
+#| 取 range 前后 N 行的源码上下文（1 基行号；current=命中范围覆盖的行）。
+our sub source-context(
+    Str:D $text,
+    $range,
+    Int:D :$context = 0,
+    --> List:D
+) is export {
+    return ().List unless $range.defined && $context > 0;
+    my @lines = $text.lines.List;
+    return ().List unless @lines.elems;
+    my Int $sl = +($range<start>[0] // 0) + 1;
+    my Int $el = +($range<end>[0] // ($range<start>[0] // 0)) + 1;
+    my Int $from = max(1, $sl - $context);
+    my Int $to = min(@lines.elems, $el + $context);
+    my @out;
+    for $from .. $to -> $ln {
+        @out.push: %(
+            line    => $ln,
+            text    => @lines[$ln - 1],
+            current => ($ln >= $sl && $ln <= $el),
+        );
+    }
+    @out.List;
+}
+
+#| 给 diff 的每条差异附上 old_context / new_context 源码上下文。
+our sub attach-context(
+    $diff,
+    Str:D :$old-text = '',
+    Str:D :$new-text = '',
+    Int:D :$context = 0,
+    --> Hash:D
+) is export {
+    return %$diff unless $context > 0;
+    my %out = %$diff;
+    for <added removed changed moved> -> $kind {
+        my @entries;
+        for @($diff{$kind} // ()) -> $entry {
+            my %e = %$entry;
+            if %e<old_range>.defined && $old-text.chars {
+                %e<old_context> = source-context($old-text, %e<old_range>, :$context).List;
+            }
+            if %e<new_range>.defined && $new-text.chars {
+                %e<new_context> = source-context($new-text, %e<new_range>, :$context).List;
+            }
+            @entries.push(%e);
+        }
+        %out{$kind} = @entries.List;
+    }
+    %out<context> = $context;
+    %out;
+}
+
+#| 往返比较的已知 RakuAST/DEPARSE 等价形态归一化：
+#|   - `:$x`（ColonPair::Variable）↔ `:x($x)`（ColonPair::Value + Parentheses 包装链）
+#|   - 正则 `/... $/` 与 `/... $ /` 的 WithWhitespace 包装层、`'x'` Quote ↔ Literal
+#|   - DEPARSE 丢掉的末尾 `Statement::Empty`
+#| 仅用于 roundtrip 结构对比；普通 diff-docs 仍保持严格口径。
+our sub canonical-roundtrip-doc($doc --> Hash:D) is export {
+    my @nodes = @($doc<nodes> // ());
+    return %$doc unless @nodes.elems;
+    my %by-id = @nodes.map(-> $n { $n<id> => $n });
+    my @out;
+
+    my sub unwrap-parens($id) {
+        my $cur = $id;
+        for <RakuAST::Circumfix::Parentheses RakuAST::SemiList
+             RakuAST::Statement::Expression> -> $want {
+            return Nil unless $cur.defined && (%by-id{$cur}:exists);
+            my $n = %by-id{$cur};
+            return Nil unless ($n<type> // '') eq $want;
+            my @ch = @($n<children> // ());
+            return Nil unless @ch.elems == 1;
+            $cur = @ch[0];
+        }
+        $cur;
+    }
+
+    my sub add-child($new-parent, $nid --> Nil) {
+        @out[$new-parent]<children>.push($nid) if $new-parent.defined;
+    }
+
+    # 匿名类型/参数名 <anon|N>：子进程重解析后计数器可能变化，归一化为 <anon>。
+    my sub normalize-field-value($v) {
+        if $v ~~ Str {
+            return $v ~~ /^ '<anon|' \d+ '>' $/ ?? '<anon>' !! $v;
+        }
+        if $v ~~ Hash {
+            my %h;
+            for $v.kv -> $k, $val { %h{$k} = normalize-field-value($val) }
+            return %h;
+        }
+        if $v ~~ Positional {
+            return $v.map({ normalize-field-value($_) }).List;
+        }
+        $v;
+    }
+
+    # 纯字面量字符串（含 q{{...}} 嵌套切出的片段）：拼成单一文本；含插值返回 Nil。
+    my sub pure-literal-text($id --> Str) {
+        return Nil unless $id.defined && (%by-id{$id}:exists);
+        my $node = %by-id{$id};
+        my Str $t = ($node<type> // '').Str;
+        if $t eq 'RakuAST::StrLiteral' {
+            my $v = ($node<fields> // %())<value>;
+            return $v.defined ?? $v.Str !! Nil;
+        }
+        if $t eq 'RakuAST::QuotedString' {
+            my Str $acc = '';
+            for @($node<children> // ()) -> $c {
+                my $part = pure-literal-text($c);
+                return Nil unless $part.defined;
+                $acc ~= $part;
+            }
+            return $acc;
+        }
+        Nil;
+    }
+
+    my sub emit-node($id, $new-parent --> Nil) {
+        return unless $id.defined && (%by-id{$id}:exists);
+        my $n = %by-id{$id};
+        my Str $type = ($n<type> // '').Str;
+
+        if $type eq 'RakuAST::Regex::WithWhitespace' {
+            for @($n<children> // ()) -> $c { emit-node($c, $new-parent) }
+            return;
+        }
+        if $type eq 'RakuAST::Regex::Sequence' && @($n<children> // ()).elems == 1 {
+            emit-node(@($n<children>)[0], $new-parent);
+            return;
+        }
+        if $type eq 'RakuAST::Circumfix::Parentheses' && @($n<children> // ()).elems == 1 {
+            emit-node(@($n<children>)[0], $new-parent);
+            return;
+        }
+        if $type eq 'RakuAST::SemiList' && @($n<children> // ()).elems == 1 {
+            my $c0 = @($n<children>)[0];
+            if (%by-id{$c0}<type> // '') eq 'RakuAST::Statement::Expression'
+               && @(%by-id{$c0}<children> // ()).elems == 1 {
+                emit-node(@(%by-id{$c0}<children>)[0], $new-parent);
+                return;
+            }
+        }
+        if $type eq 'RakuAST::QuotedString' {
+            my $text = pure-literal-text($id);
+            if $text.defined {
+                my Int $qid = +@out;
+                @out.push: %(
+                    id => $qid, type => 'RakuAST::QuotedString',
+                    parent => $new-parent, children => [], stability => 'stable',
+                    fields => %( segments => 1 ), range => $n<range> // Nil,
+                );
+                add-child($new-parent, $qid);
+                my Int $sid = +@out;
+                @out.push: %(
+                    id => $sid, type => 'RakuAST::StrLiteral',
+                    parent => $qid, children => [], stability => 'stable',
+                    fields => %( value => $text ), range => $n<range> // Nil,
+                );
+                add-child($qid, $sid);
+                return;
+            }
+        }
+        if $type eq 'RakuAST::Statement::Empty' && @($n<children> // ()).elems == 0 {
+            return;
+        }
+        if $type eq 'RakuAST::Regex::Quote' {
+            my Int $nid = +@out;
+            @out.push: %(
+                id => $nid, type => 'RakuAST::Regex::Literal',
+                parent => $new-parent, children => [], unsupported => True,
+                range => $n<range> // Nil,
+            );
+            add-child($new-parent, $nid);
+            return;
+        }
+        if $type eq 'RakuAST::Term::TopicCall' {
+            # `.Str` 等价于 `$_.Str`：TopicCall 归一化为 ApplyPostfix + Var::Lexical($_)。
+            my Int $nid = +@out;
+            @out.push: %(
+                id => $nid, type => 'RakuAST::ApplyPostfix',
+                parent => $new-parent, children => [],
+                range => $n<range> // Nil,
+            );
+            add-child($new-parent, $nid);
+            my Int $vid = +@out;
+            @out.push: %(
+                id => $vid, type => 'RakuAST::Var::Lexical',
+                parent => $nid, children => [], stability => 'stable',
+                fields => %( name => '$_' ), range => $n<range> // Nil,
+            );
+            add-child($nid, $vid);
+            for @($n<children> // ()) -> $c { emit-node($c, $nid) }
+            return;
+        }
+        if $type eq 'RakuAST::ColonPair::Variable' {
+            my Int $nid = +@out;
+            @out.push: %(
+                id => $nid, type => 'RakuAST::ColonPair::Value',
+                parent => $new-parent, children => [], unsupported => True,
+                range => $n<range> // Nil,
+            );
+            add-child($new-parent, $nid);
+            for @($n<children> // ()) -> $c { emit-node($c, $nid) }
+            return;
+        }
+        if $type eq 'RakuAST::ColonPair::Value' {
+            my @ch = @($n<children> // ());
+            my $inner = @ch.elems == 1 ?? unwrap-parens(@ch[0]) !! Nil;
+            my Int $nid = +@out;
+            @out.push: %(
+                id => $nid, type => 'RakuAST::ColonPair::Value',
+                parent => $new-parent, children => [], unsupported => True,
+                range => $n<range> // Nil,
+            );
+            add-child($new-parent, $nid);
+            my @emit = $inner.defined ?? ($inner,) !! @ch;
+            for @emit -> $c { emit-node($c, $nid) }
+            return;
+        }
+
+        my Int $nid = +@out;
+        my %m = %(
+            id => $nid, type => $type, parent => $new-parent,
+            children => [],
+            range => $n<range> // Nil,
+        );
+        %m<stability> = $n<stability> if $n<stability>:exists;
+        %m<fields> = normalize-field-value($n<fields>) if $n<fields>:exists;
+        %m<unsupported> = True if $n<unsupported>;
+        @out.push(%m);
+        add-child($new-parent, $nid);
+        for @($n<children> // ()) -> $c { emit-node($c, $nid) }
+    }
+
+    my $root-id = $doc<root> // @nodes[0]<id> // 0;
+    emit-node($root-id, Nil);
+    my %res = %$doc;
+    %res<nodes> = @out.List;
+    %res<root> = @out[0]<id> // 0;
+    %res;
+}
+
+#| 干净子进程重解析 DEPARSE 文本（规避同进程 unit module 导出符号碰撞），
+#| 返回序列化后的 rakuast-json 文档；失败 die。
+sub reparse-in-child(Str:D $deparsed, Str:D $orig-name --> Hash:D) {
+    my Str $tmp-path = $*TMPDIR.add(
+        "reku-rt-{$*PID}-" ~ (++$rt-seq) ~ '.raku'
+    ).Str;
+    my $tmp = $tmp-path.IO;
+    $tmp.spurt($deparsed, :enc('utf8'));
+    LEAVE { try $tmp.unlink }
+
+    my $reku-lib = $?FILE.IO.parent.parent.parent;
+    my @pre = '-I' ~ $reku-lib.Str;
+    my $dir = $orig-name.IO.parent;
+    for 0 .. 4 {
+        last unless $dir.defined;
+        my $cand = $dir.add('lib');
+        if $cand.d {
+            @pre.push('-I' ~ $cand.absolute.Str);
+            last;
+        }
+        $dir = $dir.parent;
+    }
+    my $proc = run $*EXECUTABLE.Str, |@pre, '-e', RT-CHILD,
+        $tmp-path, $orig-name ~ ' (deparsed)', $orig-name, :out, :err;
+    my Str $out = $proc.out.slurp(:close);
+    my Str $stderr = $proc.err.slurp(:close);
+    if $proc.exitcode != 0 || !$out.trim.chars {
+        my Str $detail = $stderr.trim.lines.grep(*.chars).head(4).join(' | ');
+        die $detail.chars ?? $detail !! "reparse 子进程退出码 {$proc.exitcode}";
+    }
+    my $doc = try { from-json($out) };
+    die 'reparse 子进程输出不是 JSON' unless $doc ~~ Hash && ($doc<nodes>:exists);
+    %$doc;
+}
+
 #| `.AST → .DEPARSE → .AST → 结构比较` 往返检查。
 our sub roundtrip-source(Reku::Parsed $parsed --> Hash:D) is export {
     my $deparsed;
@@ -259,26 +551,36 @@ our sub roundtrip-source(Reku::Parsed $parsed --> Hash:D) is export {
         }
     }
 
-    my $reparsed;
+    my $doc2;
     {
         my $res = try { Reku::Parse::parse($deparsed.Str, :name($parsed.name ~ ' (deparsed)')) };
         my $err = $!;
         if $err.defined {
-            return %(
-                schema    => 'rakuast-json-1',
-                kind      => 'roundtrip',
-                ok        => False,
-                stage     => 'reparse',
-                error     => $err.message.Str,
-                source    => $parsed.name,
-                deparsed  => $deparsed.Str,
-            );
+            my $child = try { reparse-in-child($deparsed.Str, $parsed.name) };
+            my $cerr = $!;
+            if $child.defined && $child ~~ Hash && ($child<nodes>:exists) {
+                $doc2 = $child;
+            }
+            else {
+                my Str $emsg = $cerr.defined ?? $cerr.message.Str !! $err.message.Str;
+                return %(
+                    schema    => 'rakuast-json-1',
+                    kind      => 'roundtrip',
+                    ok        => False,
+                    stage     => 'reparse',
+                    error     => $emsg,
+                    source    => $parsed.name,
+                    deparsed  => $deparsed.Str,
+                );
+            }
         }
-        $reparsed = $res;
+        else {
+            $doc2 = Reku::AST::Serialize::serialize($res);
+        }
     }
 
-    my $doc1 = Reku::AST::Serialize::serialize($parsed);
-    my $doc2 = Reku::AST::Serialize::serialize($reparsed);
+    my $doc1 = canonical-roundtrip-doc(Reku::AST::Serialize::serialize($parsed));
+    $doc2 = canonical-roundtrip-doc($doc2);
     my $diff = diff-docs($doc1, $doc2);
     %(
         schema   => 'rakuast-json-1',

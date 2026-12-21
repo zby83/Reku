@@ -1,0 +1,38 @@
+# Reku 6.e 迁移就绪度 + 静态门禁 GitHub Action 模板（复制到目标仓库 .github/workflows/）
+# 需要 GitHub Actions 环境；Raku/setup-raku 自带 zef。
+name: Reku 6.e migration check
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  reku-migrate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Raku
+        uses: Raku/setup-raku@v1
+        with:
+          raku-version: latest
+
+      - name: Install Reku
+        run: zef install --/test Reku
+
+      - name: 6.e migration readiness (JSON report)
+        # 迁移检查只做 advisory：有 findings 时退出码 1，不阻断后续上传与门禁。
+        continue-on-error: true
+        run: reku migrate . --target=6.e --check --json | tee reku-migrate.json
+
+      - name: Reku static gate (lint + fmt)
+        run: reku check . --jobs=4
+
+      - name: Upload migration report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reku-migrate-report
+          path: reku-migrate.json
+          if-no-files-found: ignore

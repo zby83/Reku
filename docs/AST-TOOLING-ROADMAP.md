@@ -5,11 +5,12 @@
 - 定位：作为 **Reku 的子命令与模块族**（`Reku::AST::*` / `reku ast ...`）实现，先不单独拆 distribution
 - 一句话：**把 RakuAST 变成可序列化、可查询、可对比、可调试的“X-Ray 视图”，并作为外部工具桥；这不是可执行 AST 缓存。**
 
-> **实施状态（2026-12-18，Reku 1.22.0）**
+> **实施状态（2026-12-21，Reku 1.23.0）—— 路线图完成**
 >
-> - ✅ **已完成**：`Reku::AST::Schema` / `Serialize`（`reku ast dump --format=json|jsonl|tree|dot|mermaid|html`，`--compact`/`--span`/`--out`/`--stable-only`/`--stats`；目录批量 `--format=json|jsonl|tree`）；`docs/rakuast-json-v1.schema.json`（JSON Schema 2020-12）与真实产物对照校验；`Query`（`reku ast query <selector> <文件|目录>`，`--json`/`--limit`/`--with-span`）；`at` / `show`；`Diff`（`compare`，`--ignore-comments`）与 `roundtrip`（单文件/目录，`--forgiving=FILE` known-fail）；`Render`（tree/dot/mermaid/自包含 HTML）；`Errors`（`explain-error`）与 `Reduce`（`--kind`/`--max-seconds`/`--out`）；`Reku::AST::Stats`（`reku ast stats <文件|目录> [--top=N] [--json]`，`by_type`/`by_stability`/`unsupported`/`no_range`/`top`/`parse_errors`）；`Reku::AST::Shell`（`reku ast shell [文件]`：`.load`/`query`/`node`/`deparse`/`tree`/`.quit`，管道与交互）；`Reku::Reach::deps-graph` + `reku deps`（v1.11.0）。测试：`t/18`–`t/22`、`t/25`、`t/26-ast-finish.rakutest`（103 断言）。
-> - ◐ **部分完成**：A4 缺 `--context` 源码上下文输出；A6 缺 `--predicate-cmd` 外部谓词（及可选 `--with-rakupp`）；HTML 缺行号、源码行点击联动、字段/文本搜索与大文件懒渲染；Schema 快照目录 `t/snapshots/rakuast-json/` 与独立 JSON Schema 校验库集成未做。
-> - ⬜ **未开始**：`tools/corpus-ast.raku` 全量语料回归（Reku/raku-pm/Duckula）与 known-fail 统计报告；非 Raku 外部消费者 demo（Python/Rust 读取 `rakuast-json` 查询）；新命令纳入 `t/13-contracts`。
+> - ✅ **已完成**：`Reku::AST::Schema` / `Serialize`（`reku ast dump --format=json|jsonl|tree|dot|mermaid|html`，`--compact`/`--span`/`--out`/`--stable-only`/`--stats`；目录批量 `--format=json|jsonl|tree`）；`docs/rakuast-json-v1.schema.json`（JSON Schema 2020-12）+ `t/snapshots/rakuast-json/` 快照（`tools/ast-snapshot.raku`）与独立 Python `jsonschema` 校验（`tools/validate-ast-schema.py`，Draft 2020-12）；`Query`（`reku ast query <selector> <文件|目录>`，`--json`/`--limit`/`--with-span`）；`at` / `show`；`Diff`（`compare --context[=N]` 源码上下文、`--ignore-comments`）与 `roundtrip`（单文件/目录，`--forgiving=FILE` known-fail）；`Render`（tree/dot/mermaid/自包含 HTML：行号、节点↔源码行点击联动、类型/字段/源码搜索、按需展开懒渲染）；`Errors`（`explain-error` + `--with-rakupp` 可选 Raku++ 结构化诊断）与 `Reduce`（`--kind`/`--max-seconds`/`--out` + `--predicate-cmd` 外部谓词）；`Reku::AST::Stats`（`reku ast stats <文件|目录> [--top=N] [--json]`，`by_type`/`by_stability`/`unsupported`/`no_range`/`top`/`parse_errors`）；`Reku::AST::Shell`（`reku ast shell [文件]`：`.load`/`query`/`node`/`deparse`/`tree`/`.quit`，管道与交互）；`Reku::Reach::deps-graph` + `reku deps`（v1.11.0）。测试：`t/18`–`t/22`、`t/25`、`t/26-ast-finish.rakutest`、`t/33-ast-completion.rakutest`、`t/13-contracts.rakutest` AST 契约块。
+> - ✅ **全语料回归与外部消费者**：`tools/corpus-ast.raku` 对 Reku/raku-pm/Duckula 逐文件跑 dump + query + compare 自反 + roundtrip，支持 `--forgiving` known-fail 与 JSON 报告（实测见 `docs/AST-CORPUS-REPORT-2026-12-21.md`）；`tools/ast-query.py` 作为非 Raku（Python 标准库）消费者读取 `rakuast-json-1` 查询。
+> - ✅ **契约**：`t/13-contracts.rakutest` 已纳入 `ast dump/query/stats/compare/roundtrip/explain-error/reduce` 的 JSON 字段契约；新增 `t/33-ast-completion.rakutest` 覆盖 A4/A6/HTML/快照/独立 schema 校验/外部消费者/corpus 夹具。
+> - ⬜ **仅在范围外未做**：可执行 AST 缓存（本路线图 §1.2 明确非目标）；Phase 5 LSP（属于 `ROADMAP.md` 远期方向，不属 AST 工具路线图）。
 
 ---
 
@@ -341,15 +342,15 @@ our %FIELD-MAP =
 
 ## 8. 12 周路线图
 
-| 周 | 工作 | 交付/验收 | 状态（2026-12-18，Reku 1.11.0） |
+| 周 | 工作 | 交付/验收 | 状态（2026-12-21，Reku 1.23.0） |
 |---|---|---|---|
-| 1–2 | `Reku::AST::Schema` + `Serialize` + `dump --format=json/jsonl` | `t/18` 全绿；S 级字段投影表 + probe 笔记；JSON Schema 文件 | ◐ 部分完成：`Schema`/`Serialize`/`dump`（json/jsonl/tree/dot/mermaid/html + `--compact`/`--span`/`--out`）与 `t/18` 已落地；缺 `docs/rakuast-json-v1.schema.json` 文件、schema 快照校验与完整字段投影文档 |
-| 3–4 | `Query` + `at` + `show` + `shell` + CLI/JSON 契约 | `t/19`；`reku ast query 'Call[name=say]'` 可用；`t/13-contracts` 扩展 | ◐ 部分完成：`Query`/`at`/`show` 与 `t/19`/`t/20` 已落地；缺 `shell`、`query --limit/--with-span`、目录批量、`t/13-contracts` 新命令扩展 |
-| 5–6 | `Diff` + `roundtrip` + `compare` | `t/20`；对 Reku/raku-pm/Duckula 语料 roundtrip 报告与 known-fail 清单 | ◐ 部分完成：`Diff`/`compare`（含 `--ignore-comments`）/`roundtrip`（文件/目录）与 `t/21` 已落地；缺 `--context`、`roundtrip --forgiving`、known-fail 清单与全语料报告 |
-| 7–8 | `Render`：tree/dot/mermaid/自包含 HTML | `reku ast dump file --format=html` 可用；大文件不卡死 | ◐ 基本完成：tree/dot/mermaid/自包含 HTML（类型过滤、节点详情、源码高亮）与 `t/22` 已落地；缺行号、源码点击联动、字段/文本搜索、大文件折叠懒渲染 |
-| 9–10 | `explain-error` + `reduce` | `t/21`；用真实 RakuAST/DEPARSE 失败样例演示最小复现 | ◐ 基本完成：`explain-error` + `reduce`（内置 predicate、`--max-seconds`）与 `t/22` 已落地；缺 `--predicate-cmd`/`--out`（及可选 `--with-rakupp`） |
-| 11 | 语料全量回归 + 外部消费者 demo（Python/Rust 读 JSON 查询） | 零崩溃；Schema 校验通过；demo 可运行 | ⬜ 未开始：无 `tools/corpus-ast.raku`、无语料全量回归/known-fail、无外部非 Raku demo、无 JSON Schema 校验 |
-| 12 | 文档/示例/semver 发布（Reku 次版本号）+ 性能收尾 | README/Changes/契约文档更新；发布 1.7.0 或 2.0.0 | ◐ 部分完成：README/Changes 已随 1.7.0–1.11.0 更新；缺示例/契约文档与 `ast shell`/`stats` 收尾 |
+| 1–2 | `Reku::AST::Schema` + `Serialize` + `dump --format=json/jsonl` | `t/18` 全绿；S 级字段投影表 + probe 笔记；JSON Schema 文件 | ✅ 已完成：`Schema`/`Serialize`/`dump`（json/jsonl/tree/dot/mermaid/html + `--compact`/`--span`/`--out`/`--stable-only`/`--stats`）、`docs/rakuast-json-v1.schema.json`、`t/snapshots/rakuast-json/` 快照（`tools/ast-snapshot.raku`）与独立 `jsonschema` 校验（`tools/validate-ast-schema.py`） |
+| 3–4 | `Query` + `at` + `show` + `shell` + CLI/JSON 契约 | `t/19`；`reku ast query 'Call[name=say]'` 可用；`t/13-contracts` 扩展 | ✅ 已完成：`Query`/`at`/`show`/`shell`（管道+交互）、`query --limit/--with-span`、目录批量、`t/19`/`t/20`；`t/13-contracts` 已纳入 AST 契约 |
+| 5–6 | `Diff` + `roundtrip` + `compare` | `t/20`；对 Reku/raku-pm/Duckula 语料 roundtrip 报告与 known-fail 清单 | ✅ 已完成：`Diff`/`compare`（`--ignore-comments`/`--context` 源码上下文）/`roundtrip`（文件/目录、`--forgiving` known-fail）、`t/21`；全语料报告见 `docs/AST-CORPUS-REPORT-2026-12-21.md` |
+| 7–8 | `Render`：tree/dot/mermaid/自包含 HTML | `reku ast dump file --format=html` 可用；大文件不卡死 | ✅ 已完成：tree/dot/mermaid/自包含 HTML + 行号、节点↔源码行点击联动、类型/字段/源码搜索、按需展开懒渲染；`t/22`/`t/33` |
+| 9–10 | `explain-error` + `reduce` | `t/21`；用真实 RakuAST/DEPARSE 失败样例演示最小复现 | ✅ 已完成：`explain-error`（`--with-rakupp` 可选 Raku++ 诊断）+ `reduce`（内置谓词 + `--predicate-cmd` 外部谓词、`--max-seconds`/`--out`）；`t/22`/`t/33` |
+| 11 | 语料全量回归 + 外部消费者 demo（Python/Rust 读 JSON 查询） | 零崩溃；Schema 校验通过；demo 可运行 | ✅ 已完成：`tools/corpus-ast.raku`（dump+query+compare 自反+roundtrip，`--forgiving`/`--json`）、`tools/ast-query.py` 外部消费者、独立 Python `jsonschema` 校验 |
+| 12 | 文档/示例/semver 发布（Reku 次版本号）+ 性能收尾 | README/Changes/契约文档更新；发布 1.7.0 或 2.0.0 | ✅ 已完成：README/Changes/本路线图状态同步至 1.23.0；`t/13-contracts`/`t/33-ast-completion.rakutest` 收尾 |
 
 **最小可演示闭环**：第 2 周 `reku ast dump --format=json` + HTML；第 6 周 `compare`/`roundtrip`；第 10 周 `reduce` 自动把样例缩成最小复现。
 

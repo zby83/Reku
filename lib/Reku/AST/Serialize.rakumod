@@ -223,6 +223,21 @@ our sub stable-only($doc --> Hash:D) is export {
     %res;
 }
 
+#| 快照归一化：编译器版本/语言级别/源文件路径是环境相关字段，替换为固定占位，
+#| 让 t/snapshots/rakuast-json/ 的 schema 快照跨 Rakudo 版本稳定可比。
+our sub normalize-snapshot($doc --> Hash:D) is export {
+    my %d = %$doc;
+    %d<compiler> = %(
+        name           => 'rakudo',
+        version        => 'snapshot',
+        language_level => 'snapshot',
+    );
+    my %src = %(%d<source> // %());
+    %src<path> = '<sample>';
+    %d<source> = %src;
+    %d;
+}
+
 #| 终端友好的文本树：`[id] Type line:col..line:col key=value ...`。
 our sub dump-tree(
     Reku::Parsed $parsed,

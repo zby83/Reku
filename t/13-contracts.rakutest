@@ -90,4 +90,182 @@ sub run-cli(*@args --> Hash) {
     ok $j<results>[0]<formatted>.contains('my $x = 1;'), '单文件 fmt --json 的 formatted 字段';
 }
 
+# ---------- AST 工具族 JSON 契约（v1.23.0 纳入） ----------
+my $astdir = $dir.add('ast');
+$astdir.mkdir;
+my $ast-a = $astdir.add('a.raku');
+$ast-a.spurt("my \$x = 1;\nsay \$x;\n", :enc('utf8'));
+my $ast-b = $astdir.add('b.raku');
+$ast-b.spurt("my \$x = 2;\nsay \$x;\n", :enc('utf8'));
+my $ast-bad = $astdir.add('bad.raku');
+$ast-bad.spurt("my \$x = 1;\nsub foo( \{\nsay 3;\n", :enc('utf8'));
+{
+    my %r = run-cli('ast', 'dump', $ast-a.Str, '--format=json');
+    is %r<exitcode>, 0, 'ast dump --format=json exit 0';
+    my $j = from-json(%r<out>);
+    is $j<schema>, 'rakuast-json-1', 'ast dump schema=rakuast-json-1';
+    ok $j<nodes>.elems > 5, 'ast dump nodes 非空';
+    ok $j<root>.defined && $j<source><sha1>.defined, 'ast dump 顶层字段 root/source 完整';
+}
+{
+    my %r = run-cli('ast', 'query', 'Call[name=say]', $ast-a.Str, '--json');
+    is %r<exitcode>, 0, 'ast query --json exit 0';
+    my $j = from-json(%r<out>);
+    is $j<schema>, 'rakuast-json-1', 'ast query schema=rakuast-json-1';
+    ok $j<ok>, 'ast query ok=true';
+    is $j<kind>, 'query', 'ast query kind=query';
+    is $j<count>, 1, 'ast query count=1';
+    ok $j<matches>[0]<type>.defined && $j<matches>[0]<fields><name> eq 'say', 'ast query match 字段稳定';
+}
+{
+    my %r = run-cli('ast', 'stats', $astdir.add('stats').Str, '--json');
+    is %r<exitcode>, 2, 'ast stats 不存在目录 exit 2';
+    my $sdir = $astdir.add('stats-dir');
+    $sdir.mkdir;
+    $sdir.add('x.raku').spurt("say 1;\n", :enc('utf8'));
+    %r = run-cli('ast', 'stats', $sdir.Str, '--json');
+    is %r<exitcode>, 0, 'ast stats --json exit 0';
+    my $j = from-json(%r<out>);
+    is $j<schema>, 'rakuast-json-1', 'ast stats schema=rakuast-json-1';
+    is $j<kind>, 'stats', 'ast stats kind=stats';
+    ok $j<ok>, 'ast stats ok=true';
+    is $j<files>, 1, 'ast stats files=1';
+}
+{
+    my %r = run-cli('ast', 'compare', $ast-a.Str, $ast-b.Str, '--context=1', '--json');
+    is %r<exitcode>, 1, 'ast compare 有差异 exit 1';
+    my $j = from-json(%r<out>);
+    is $j<schema>, 'rakuast-json-1', 'ast compare schema=rakuast-json-1';
+    ok $j<ok>, 'ast compare ok=true';
+    is $j<kind>, 'diff', 'ast compare kind=diff';
+    nok $j<equal>, 'ast compare equal=false';
+    is $j<context>, 1, 'ast compare context=1';
+    ok $j<changed>[0]<old_context>.elems > 0, 'ast compare changed 带 old_context';
+}
+{
+    my %r = run-cli('ast', 'roundtrip', $ast-a.Str, '--json');
+    is %r<exitcode>, 0, 'ast roundtrip --json exit 0';
+    my $j = from-json(%r<out>);
+    is $j<schema>, 'rakuast-json-1', 'ast roundtrip schema=rakuast-json-1';
+    ok $j<ok>, 'ast roundtrip ok=true';
+    is $j<kind>, 'roundtrip', 'ast roundtrip kind=roundtrip';
+    is $j<ok_count>, 1, 'ast roundtrip ok_count=1';
+}
+{
+    my %r = run-cli('ast', 'explain-error', $ast-bad.Str, '--json');
+    is %r<exitcode>, 0, 'ast explain-error --json exit 0';
+    my $j = from-json(%r<out>);
+    is $j<schema>, 'rakuast-json-1', 'ast explain-error schema=rakuast-json-1';
+    is $j<kind>, 'explain-error', 'ast explain-error kind';
+    nok $j<parseable>, 'ast explain-error parseable=false';
+    ok $j<context>.elems >= 2, 'ast explain-error context 非空';
+}
+{
+    my %r = run-cli('ast', 'reduce', $ast-bad.Str, '--kind=parse-error', '--json');
+    is %r<exitcode>, 0, 'ast reduce --json exit 0';
+    my $j = from-json(%r<out>);
+    is $j<schema>, 'rakuast-json-1', 'ast reduce schema=rakuast-json-1';
+    is $j<kind>, 'reduce', 'ast reduce kind=reduce';
+    ok $j<ok>, 'ast reduce ok=true';
+    ok $j<reduced_lines> < $j<original_lines>, 'ast reduce 行数减少';
+}
+
+# ---------- 自动修复 / 迁移 / 重命名 / 懒加载 JSON 契约（v1.24.0 纳入） ----------
+my $fixdir = $dir.add('autofix');
+$fixdir.mkdir;
+$fixdir.add('app.raku').spurt(q:to/RAKU/, :enc('utf8'));
+my $x := 1;
+$x = 2;
+say $x.perl;
+say $*PERL.name;
+RAKU
+{
+    my %r = run-cli('fix', $fixdir.Str, '--safe-only', '--json');
+    is %r<exitcode>, 1, 'fix --safe-only --json 待修复 exit 1';
+    my $j = from-json(%r<out>);
+    is $j<schema>, 'rakuast-json-1', 'fix schema=rakuast-json-1';
+    is $j<kind>, 'fix', 'fix kind=fix';
+    ok $j<ok>, 'fix ok=true';
+    is $j<rules>.elems, 5, 'fix rules 列表 5 条';
+    ok $j<results>[0]<edits>[0]<rule>.defined, 'fix result edit 带 rule';
+    ok $j<results>[0]<verification><ok>, 'fix result 带 verification.ok';
+    ok $j<results>[0]<diff>.contains('--- a/'), 'fix result 带 unified diff';
+}
+{
+    my %r = run-cli('fix', $fixdir.Str, '--diff');
+    is %r<exitcode>, 1, 'fix --diff 文本待修复 exit 1';
+    ok %r<out>.contains('--- a/app.raku'), 'fix --diff 文本含 unified diff 头';
+}
+my $migdir = $dir.add('automig');
+$migdir.mkdir;
+$migdir.add('m.raku').spurt(q:to/RAKU/, :enc('utf8'));
+say 1.perl;
+say $*PERL.name;
+RAKU
+{
+    my %r = run-cli('migrate', $migdir.Str, '--check', '--json');
+    is %r<exitcode>, 1, 'migrate --check --json 有 findings exit 1';
+    my $j = from-json(%r<out>);
+    is $j<schema>, 'rakuast-json-1', 'migrate schema=rakuast-json-1';
+    is $j<kind>, 'migrate', 'migrate kind=migrate';
+    is $j<target>, '6.e', 'migrate target=6.e';
+    ok $j<ok>, 'migrate ok=true';
+    ok $j<count> >= 2, 'migrate count>=2';
+    ok $j<findings>[0]<recipe>.defined && $j<findings>[0]<safety>.defined,
+        'migrate finding 带 recipe/safety';
+    is $j<results>[0]<syntax_ok>, True, 'migrate result 带 syntax_ok';
+}
+my $rndir = $dir.add('autoren');
+$rndir.mkdir;
+($rndir.add('lib')).mkdir;
+$rndir.add('lib/Util.rakumod').spurt(q:to/RAKU/, :enc('utf8'));
+unit module Util;
+our sub old-fn() is export { 1 }
+RAKU
+$rndir.add('main.raku').spurt("use Util;\nsay old-fn();\n", :enc('utf8'));
+{
+    my %r = run-cli('rename', 'old-fn', 'new-fn', $rndir.Str, '--json');
+    is %r<exitcode>, 0, 'rename --json dry-run exit 0';
+    my $j = from-json(%r<out>);
+    is $j<schema>, 'rakuast-json-1', 'rename schema=rakuast-json-1';
+    is $j<kind>, 'rename', 'rename kind=rename';
+    ok $j<ok>, 'rename ok=true';
+    is $j<old>, 'old-fn', 'rename old 字段';
+    is $j<new>, 'new-fn', 'rename new 字段';
+    is $j<symbol_kind>, 'subroutine', 'rename symbol_kind=subroutine';
+    ok $j<edits>.elems >= 2, 'rename edits 数组';
+    ok $j<files>[0]<diff>.chars > 0, 'rename files[].diff 非空';
+    is $j<written>, 0, 'rename dry-run written=0';
+}
+{
+    my %r = run-cli('rename', 'old-fn', 'new-fn', $rndir.Str, '--diff');
+    is %r<exitcode>, 0, 'rename --diff dry-run exit 0';
+    ok %r<out>.contains('rename old-fn -> new-fn'), 'rename --diff 输出摘要';
+    ok %r<out>.contains('old-fn') && %r<out>.contains('new-fn'), 'rename --diff 输出 diff 内容';
+}
+my $lzdir = $dir.add('autolazy');
+$lzdir.mkdir;
+($lzdir.add('lib')).mkdir;
+$lzdir.add('lib/Tool.rakumod').spurt(q:to/RAKU/, :enc('utf8'));
+unit module Tool;
+our sub helper() { 1 }
+RAKU
+$lzdir.add('main.raku').spurt(q:to/RAKU/, :enc('utf8'));
+use Tool;
+sub main() { say Tool::helper() }
+main();
+RAKU
+{
+    my %r = run-cli('lazy', $lzdir.Str, '--json');
+    is %r<exitcode>, 0, 'lazy --json dry-run exit 0';
+    my $j = from-json(%r<out>);
+    is $j<schema>, 'rakuast-json-1', 'lazy schema=rakuast-json-1';
+    is $j<kind>, 'lazy', 'lazy kind=lazy';
+    ok $j<ok>, 'lazy ok=true';
+    ok $j<files> >= 2, 'lazy files>=2';
+    ok $j<auto_candidates> >= 1, 'lazy auto_candidates>=1';
+    ok $j<changed>, 'lazy changed=true';
+    ok $j<results>.elems >= 1, 'lazy results 数组';
+}
+
 done-testing;

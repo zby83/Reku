@@ -1,0 +1,13 @@
+# Reku 自动修复/迁移全语料回归 known-fail 清单
+# 用法：raku tools/corpus-autofix.raku --forgiving=tools/corpus-autofix-known-fail.txt …
+# 仅登记「原始解析/lint/migrate 扫描正常，但 Reku::Fix 同进程验证受 RakuAST 包状态限制」
+# 的文件；不是源码语法错误，也不是实际改写破坏了语法。
+
+# lib/Reku/Fmt.rakumod：包含 bind-then-write(safe) 候选；同进程二次 parse 时
+#   目标自身定义 unit module Reku::Fmt 且 use Reku::Fmt::Source，首轮 parse 的
+#   forget-packages 清掉 Reku::Fmt 嵌套 Source 包 → 验证重解析报 Type not declared。
+lib/Reku/Fmt.rakumod
+
+# lib/Reku/Rename.rakumod：包含 unused-use 候选；同进程验证重解析再次编译
+#   unit module Reku::Rename 的 our sub is export，报 already been exported。
+lib/Reku/Rename.rakumod
