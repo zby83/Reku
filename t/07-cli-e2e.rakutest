@@ -32,6 +32,16 @@ sub run-cli(*@args --> Hash) {
     is %r<out>, %v<out>, 'version 与 --version 输出一致';
 }
 
+# v1.22.1: -v / -V 简写（用户反馈 `reku -v` 报「未知选项：-v」）
+{
+    my %r = run-cli('-v');
+    is %r<exitcode>, 0, '-v exit 0';
+    my %v = run-cli('--version');
+    is %r<out>, %v<out>, '-v 与 --version 输出一致';
+    my %r2 = run-cli('-V');
+    is %r2<exitcode>, 0, '-V exit 0';
+}
+
 # v1.5.0: --help 只打印一次且 exit 0（旧写法 `usage() and exit 0` 因
 # usage 返回 Nil 而落空：打印两遍 + exit 2）
 {

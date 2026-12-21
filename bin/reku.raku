@@ -98,7 +98,7 @@ sub usage(--> Nil) {
 
     用法：
       reku <子命令> [目录] [选项]
-      reku version | --version | -V         打印版本（单一事实源 META6.json）
+      reku version | --version | -V | -v    打印版本（单一事实源 META6.json）
 
     子命令：
       check [目录]        轻量门禁：lint 硬错误 + fmt --check（不通过则退出码 1）
@@ -232,7 +232,7 @@ sub parse-args(@args --> Hash) {
             when /^ '--target=' (.+) $/ { %o<target> = ~$0; %explicit<target> = True }
             when /^ '--at=' (.+) $/ { %o<at> = ~$0; %explicit<at> = True }
             when /^ '--root=' (.+) $/ { %o<dir> = ~$0; %explicit<root> = True }
-            when '--version' | '-V'  { %o<version> = True }
+            when '--version' | '-V' | '-v'  { %o<version> = True }
             when '--help' | '-h'     { %o<help> = True }
             default {
                 if $a.starts-with('-') { say "未知选项：$a"; usage(); exit 2 }
