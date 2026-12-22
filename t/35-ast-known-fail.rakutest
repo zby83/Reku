@@ -1,0 +1,47 @@
+use Test;
+use lib 'lib';
+use Reku::Parse;
+use Reku::AST::Diff;
+
+# v1.24.x —— K2 known-fail 清理回归（不降低严格断言）：
+#   1) known-fail 清单不再含 Reku 自身源文件：lib/Reku/Parse.rakumod 与
+#      lib/Reku/Fmt/Source.rakumod 已改用字符串拼接（$name ~ '::' ~ $_）规避
+#      Rakudo DEPARSE 丢 `\::` 转义的缺陷（RK-1）；roundtrip 仍按严格标准断言。
+#   2) 两个上游 Rakudo DEPARSE 缺陷的最小复现仍存在；上游修复后本测试会失败，
+#      届时删除 tools/corpus-ast-known-fail.txt 的豁免并更新
+#      docs/AST-KNOWN-FAIL-TRIAGE-2026-12-22.md。
+
+my $root = $*PROGRAM.IO.parent.parent;
+
+subtest 'known-fail 清单不含 Reku 自身源文件' => {
+    my @lines = $root.add('tools/corpus-ast-known-fail.txt').lines
+        .map(*.trim).grep({ .chars && !.starts-with('#') });
+    nok @lines.first(*.starts-with('lib/Reku/')).defined, '清单无 lib/Reku/ 条目';
+    ok @lines.first(*.ends-with('lib/RakuPM/Client/Query.rakumod')).defined,
+        '外部仓库 raku-pm 条目仍在（RK-2，外部仓库不可改）';
+}
+
+subtest 'RK-1 规避后 Reku 自身文件严格 roundtrip 通过（无 forgiving）' => {
+    for <lib/Reku/Parse.rakumod lib/Reku/Fmt/Source.rakumod> -> $rel {
+        my $file := $root.add($rel);
+        my $src := $file.slurp(:enc('utf8'));
+        my $parsed = Reku::Parse::parse($src, :name($rel));
+        ok $parsed.ast.defined, "$rel 解析成功";
+        my $rt := roundtrip-source($parsed);
+        ok $rt<ok>, "$rel roundtrip 严格通过" or diag(($rt<error> // '').Str.lines.head // '');
+    }
+}
+
+subtest 'RK-1/RK-2 上游 Rakudo DEPARSE 最小复现仍存在' => {
+    my $src1 = q{my $x = "A"; say "$x\::$_";};
+    my $d1 = (try { $src1.AST.DEPARSE }) // '';
+    ok $d1.contains('"$x::$_"'), 'RK-1 仍复现：DEPARSE 丢掉 \ 转义 —— 上游修复后请更新本测试/文档';
+    nok (so try { $d1.AST; True }), 'RK-1 DEPARSE 输出仍无法重解析';
+
+    my $src2 = q{say %%};
+    my $d2 = (try { $src2.AST.DEPARSE }) // '';
+    ok $d2.contains('%state %'), 'RK-2 仍复现：%% 被 DEPARSE 成 %state % —— 上游修复后请更新本测试/文档';
+    nok (so try { $d2.AST; True }), 'RK-2 DEPARSE 输出仍无法重解析';
+}
+
+done-testing;

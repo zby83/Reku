@@ -267,13 +267,13 @@ sub forget-packages(RakuAST::CompUnit:D $ast --> Nil) {
         # 续行：Raku 只认行尾运算符，&& 挂行首会 Missing block。
         if ($node ~~ RakuAST::Package | RakuAST::Class | RakuAST::Module) &&
             $node.name.defined && $node.scope eq any <our unit> {
-            @names.push: ($ctx.chars ?? "$ctx\::" !! '') ~ $node.name.canonicalize;
+            @names.push: ($ctx.chars ?? ($ctx ~ '::') !! '') ~ $node.name.canonicalize;
             $new-ctx = $node.name.canonicalize;
         }
         elsif ($node ~~ RakuAST::Sub | RakuAST::Method | RakuAST::Submethod) &&
             $node.can('scope') && ($node.scope // '') eq 'our' &&
             $node.name.defined {
-            @names.push: ($ctx.chars ?? "$ctx\::" !! '') ~ '&'
+            @names.push: ($ctx.chars ?? ($ctx ~ '::') !! '') ~ '&'
                       ~ $node.name.canonicalize;
         }
         # our constant 在包 WHO 里是无 sigil 键：记入 declared 供 foreign 判定
@@ -281,7 +281,7 @@ sub forget-packages(RakuAST::CompUnit:D $ast --> Nil) {
             $node.can('scope') &&
             (($node.scope // '') eq 'our' || ($node.scope // '') eq 'unit') &&
             $node.name.defined {
-            @extra-declared.push: ($ctx.chars ?? "$ctx\::" !! '') ~ $node.name;
+            @extra-declared.push: ($ctx.chars ?? ($ctx ~ '::') !! '') ~ $node.name;
         }
         $node.visit-children(-> $c { collect($c, $new-ctx) });
     }
@@ -318,7 +318,7 @@ sub forget-names-core(List:D $names, List :$extra-declared = () --> List) {
         }
         my $inner = $parent{@parts.tail}.WHO;
         my $foreign = $inner.keys.first({
-            $_ ne 'EXPORT' && !.starts-with(any <& $ @ %>) && "$name\::$_" !(elem) $declared
+            $_ ne 'EXPORT' && !.starts-with(any <& $ @ %>) && ($name ~ '::' ~ $_) !(elem) $declared
         });
         # 【第 4 修（Reku 实测）】unit module + `our sub … is export` 的文件
         # 二次解析会撞 "A symbol '&x' has already been exported"。残留点 =

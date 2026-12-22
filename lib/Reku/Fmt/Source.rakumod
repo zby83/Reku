@@ -117,7 +117,7 @@ class Reku::Fmt::Source {
             # 注意续行：Raku 只认行尾运算符，&& 挂行首会「Missing block」。
             if ($node ~~ RakuAST::Package | RakuAST::Class | RakuAST::Module) &&
                 $node.name.defined && $node.scope eq any <our unit> {
-                @names.push: ($ctx.chars ?? "$ctx\::" !! '') ~ $node.name.canonicalize;
+                @names.push: ($ctx.chars ?? ($ctx ~ '::') !! '') ~ $node.name.canonicalize;
                 $new-ctx = $node.name.canonicalize;
             }
             # our 例程：& 前缀标明是子例程键（stash 里带 sigil）。
@@ -126,7 +126,7 @@ class Reku::Fmt::Source {
             elsif ($node ~~ RakuAST::Sub | RakuAST::Method | RakuAST::Submethod) &&
                 $node.can('scope') && ($node.scope // '') eq 'our' &&
                 $node.name.defined {
-                @names.push: ($ctx.chars ?? "$ctx\::" !! '') ~ '&'
+                @names.push: ($ctx.chars ?? ($ctx ~ '::') !! '') ~ '&'
                           ~ $node.name.canonicalize;
             }
             # our constant 在包 WHO 里是无 sigil 键：记入 declared 供 foreign
@@ -136,7 +136,7 @@ class Reku::Fmt::Source {
                 $node.can('scope') &&
                 (($node.scope // '') eq 'our' || ($node.scope // '') eq 'unit') &&
                 $node.name.defined {
-                @extra-declared.push: ($ctx.chars ?? "$ctx\::" !! '') ~ $node.name;
+                @extra-declared.push: ($ctx.chars ?? ($ctx ~ '::') !! '') ~ $node.name;
             }
             $node.visit-children(-> $c { collect($c, $new-ctx) });
         }
@@ -179,7 +179,7 @@ class Reku::Fmt::Source {
             }
             my $inner = $parent{@parts.tail}.WHO;
             my $foreign = $inner.keys.first({
-                $_ ne 'EXPORT' && !.starts-with(any <& $ @ %>) && "$name\::$_" !(elem) $declared
+                $_ ne 'EXPORT' && !.starts-with(any <& $ @ %>) && ($name ~ '::' ~ $_) !(elem) $declared
             });
             if $foreign.defined {
                 $inner<EXPORT>:delete;
