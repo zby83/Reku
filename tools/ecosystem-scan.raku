@@ -98,7 +98,7 @@ while $ai < @argv.elems {
         }
         my $proc = run $raku, '-I' ~ $repo.add('lib').Str, $cli,
             'migrate', $path, '--target=' ~ $target, '--check', '--json',
-            '--jobs=' ~ $jobs, :out, :err;
+            '--jobs=' ~ $jobs, :out, :err, :enc<utf8-c8>;
         my Str $out = $proc.out.slurp(:close);
         my Str $err = $proc.err.slurp(:close);
         my $doc = try { from-json($out) };

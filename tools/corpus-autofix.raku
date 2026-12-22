@@ -193,7 +193,7 @@ END { try { } } # 临时 findings 文件随系统清理；输出不依赖工作�
 my Int $seq = 0;
 
 my sub run-cli-json(Str:D $corpus-name, Str:D $kind, *@args --> Hash) {
-    my $proc = run $raku, '-I' ~ $repo.add('lib').Str, $cli, |@args, :out, :err;
+    my $proc = run $raku, '-I' ~ $repo.add('lib').Str, $cli, |@args, :out, :err, :enc<utf8-c8>;
     my Str $out = $proc.out.slurp(:close);
     my Str $err = $proc.err.slurp(:close);
     my $doc = try { from-json($out) };
@@ -224,7 +224,7 @@ my sub run-wave(@tasks --> List) {
                     '-e', $DRIVER-MIG,
                     %t<file>.absolute.Str, %t<rel>, %t<root>, $mode;
             }
-            my $proc = Proc::Async.new(@cmd[0], |@cmd[1 .. *-1], :out, :err);
+            my $proc = Proc::Async.new(@cmd[0], |@cmd[1 .. *-1], :out, :err, :enc<utf8-c8>);
             my @out;
             my @err;
             $proc.stdout.tap(-> $c { @out.push($c) });

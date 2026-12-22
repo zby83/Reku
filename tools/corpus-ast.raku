@@ -178,7 +178,7 @@ sub MAIN(
             my @running;
             for @wave -> $t {
                 my $proc = Proc::Async.new($exec, |@pre, '-e', $DRIVER,
-                    $t<file>.absolute.Str, $t<rel>);
+                    $t<file>.absolute.Str, $t<rel>, :enc<utf8-c8>);
                 my @out;
                 my @err;
                 $proc.stdout.tap(-> $c { @out.push($c) });
@@ -195,7 +195,7 @@ sub MAIN(
                     for 1 .. 2 {
                         sleep 0.5;
                         my $proc = Proc::Async.new($exec, |@pre, '-e', $DRIVER,
-                            $j<t><file>.absolute.Str, $j<t><rel>);
+                            $j<t><file>.absolute.Str, $j<t><rel>, :enc<utf8-c8>);
                         my @rout;
                         my @rerr;
                         $proc.stdout.tap(-> $c { @rout.push($c) });

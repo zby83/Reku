@@ -53,11 +53,10 @@ my Bool $unsafe = @args.shift eq '1';
 my IO::Path $root-io = $root.IO;
 my IO::Path $file = $root-io.add($rel);
 my $*PROGRAM = $file;   # 让文件内 `use lib $*PROGRAM.parent...` 正确解析本地 tools/lib
-my $lib = $root-io.add('lib');
-if $lib.d {
-    CompUnit::RepositoryRegistry.use-repository(
-        CompUnit::Repository::FileSystem.new(:prefix($lib.absolute.Str)));
-}
+# 项目 lib/ 由父进程以 `-I` 传入（编译期生效）：若目标 `use` 的模块与运行
+# 时自带的模块同名（例如 Rakudo Star 自带 JSON::Fast，而项目也提供
+# JSON::Fast），编译期先装项目 lib 只会装载项目那一份，避免同进程装载两份
+# 不同 compunit 后导出符号撞 GLOBAL（Merging GLOBAL symbols failed）。
 chdir($root);
 my $text = try { $file.slurp(:enc('utf8')) };
 my $res;
@@ -1767,6 +1766,9 @@ sub cmd-migrate(%o --> Int) {
             @job-list.push: %( file => $f, rel => $rel );
         }
         my Str $reku-lib = $?FILE.IO.parent.parent.add('lib').Str;
+        my $proj-lib-dir = $path.add('lib');
+        my @lib-args = "-I$reku-lib";
+        @lib-args.push("-I{$proj-lib-dir.absolute.Str}") if $proj-lib-dir.d;
         my Int $jobs = (%o<jobs> // 8).Int > 0 ?? (%o<jobs> // 8).Int !! 8;
         my $is-transient = -> $got {
             ?($got.defined && $got ~~ Hash && !($got<ok> // False)
@@ -1774,9 +1776,10 @@ sub cmd-migrate(%o --> Int) {
         };
         my $spawn-sync = -> %job {
             my $proc = try {
-                run $*EXECUTABLE.Str, "-I$reku-lib", '-e', MIGRATE-CHILD-DRIVER,
+                run $*EXECUTABLE.Str, |@lib-args, '-e', MIGRATE-CHILD-DRIVER,
                     $path.Str, %job<rel>, $target, $rules-str,
-                    %o<safe-only> ?? '1' !! '0', %o<unsafe> ?? '1' !! '0', :out, :err;
+                    %o<safe-only> ?? '1' !! '0', %o<unsafe> ?? '1' !! '0', :out, :err,
+                    :enc<utf8-c8>;
             };
             return %( got => Nil, out => '', err => 'spawn failed' ) unless $proc.defined;
             my $out = try { $proc.out.slurp(:close) } // '';
@@ -1786,9 +1789,10 @@ sub cmd-migrate(%o --> Int) {
         };
         for @job-list.batch($jobs) -> @wave {
             my @procs = @wave.map(-> %job {
-                my $proc = Proc::Async.new($*EXECUTABLE.Str, "-I$reku-lib", '-e',
+                my $proc = Proc::Async.new($*EXECUTABLE.Str, |@lib-args, '-e',
                     MIGRATE-CHILD-DRIVER, $path.Str, %job<rel>, $target, $rules-str,
-                    %o<safe-only> ?? '1' !! '0', %o<unsafe> ?? '1' !! '0');
+                    %o<safe-only> ?? '1' !! '0', %o<unsafe> ?? '1' !! '0',
+                    :enc<utf8-c8>);
                 my @out;
                 my @err;
                 $proc.stdout.tap(-> $c { @out.push: $c });

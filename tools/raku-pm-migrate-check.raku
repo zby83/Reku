@@ -38,7 +38,7 @@ my $repo = $?FILE.IO.parent.parent;
 my $cli = $repo.add('bin/reku.raku').Str;
 my $raku = $*EXECUTABLE.Str;
 my $proc = run $raku, $cli, 'migrate', $dir, '--target=6.e', '--check', '--json',
-    :out, :err;
+    :out, :err, :enc<utf8-c8>;
 my Str $out = $proc.out.slurp(:close);
 my Str $err = $proc.err.slurp(:close);
 my $doc = try { from-json($out) };

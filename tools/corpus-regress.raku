@@ -57,7 +57,7 @@ sub run-types(@tasks, Int $jobs --> List) {
         my @procs;
         for @wave -> $t {
             my $proc = Proc::Async.new($exec, |@pre, '-e', $DRIVER,
-                                       $t<file>.absolute.Str, $t<level>);
+                                       $t<file>.absolute.Str, $t<level>, :enc<utf8-c8>);
             my @out; my @err;
             $proc.stdout.tap(-> $c { @out.push: $c });
             $proc.stderr.tap(-> $c { @err.push: $c });

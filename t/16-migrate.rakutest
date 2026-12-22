@@ -531,4 +531,84 @@ RAKU
     is $tool<findings>[0]<recipe>, 'perl-to-raku', 'local-tool.t recipe=perl-to-raku';
 }
 
+# ---------- 15) 回归：项目自带与运行时同名的模块（JSON::Fast）不应撞 GLOBAL 导出 ----------
+# 目录模式下子进程历史缺陷：驱动编译期先从 site 装载了 JSON::Fast（Reku::Migrate
+# 依赖），运行时再注册项目 lib 后解析 `use JSON::Fast` 又装项目那一份，导出符号
+# 在 GLOBAL 撞车（Merging GLOBAL symbols failed: duplicate definition of symbol
+# AdditionalContent）。修复：项目 lib 以 -I 在编译期传入，只装一份。
+{
+    my $dir = $tmp.add('shadow');
+    ($dir.add('lib/JSON')).mkdir(:parents);
+    ($dir.add('t')).mkdir;
+    $dir.add('lib/JSON/Fast.pm6').spurt(q:to/RAKU/, :enc('utf8'));
+unit module JSON::Fast;
+our class X::JSON::AdditionalContent is Exception is export {
+    has $.parsed;
+    has $.rest-position;
+}
+our sub to-json($x, :$sorted-keys = False, :$pretty = False) is export {
+    my sub enc($v) {
+        given $v {
+            when Bool { $v ?? 'true' !! 'false' }
+            when Int|Rat { ~$v }
+            when Str {
+                my $bs = chr(92);
+                my $dq = chr(34);
+                my $e = $v.subst($bs, $bs ~ $bs, :g).subst($dq, $bs ~ $dq, :g)
+                    .subst(chr(13), $bs ~ 'r', :g).subst(chr(10), $bs ~ 'n', :g)
+                    .subst(chr(9), $bs ~ 't', :g);
+                $dq ~ $e ~ $dq
+            }
+            when Associative {
+                '{' ~ $v.keys.map({ enc($_.Str) ~ ':' ~ enc($v{$_}) }).join(',') ~ '}'
+            }
+            when Positional { '[' ~ $v.map({ enc($_) }).join(',') ~ ']' }
+            when .defined { enc($v.Str) }
+            default { 'null' }
+        }
+    };
+    enc($x);
+}
+our sub from-json(Str $s) is export { Hash.new }
+RAKU
+    $dir.add('t/shadow.t').spurt(q:to/RAKU/, :enc('utf8'));
+use JSON::Fast;
+my $s = 42.perl;
+say to-json({:$s});
+RAKU
+    my %r = run-cli('migrate', $dir.Str, '--check', '--json');
+    is %r<exitcode>, 1, '同名模块项目 --check 因 findings exit 1';
+    my $j := from-json(%r<out>);
+    ok $j<ok>, '同名模块项目 ok=true（不再撞 GLOBAL 导出）';
+    is $j<failed_files>, 0, '同名模块项目 failed_files=0';
+    my $t := @($j<results>).first({ .<source> eq 't/shadow.t' });
+    ok $t.defined && $t<ok>, 'use JSON::Fast 的测试文件解析成功';
+    is $t<count>, 1, 'shadow.t 命中 1 条 perl-to-raku';
+    is $t<findings>[0]<recipe>, 'perl-to-raku', 'shadow.t recipe=perl-to-raku';
+}
+
+# ---------- 16) 回归：子进程 stderr 含非 UTF-8 字节时目录模式不崩 ----------
+# Voidvault 实证：目标文件 BEGIN 期 shell 出本地化（GBK）外部命令错误时，子进程
+# stderr 含非 UTF-8 字节；父进程 Proc::Async/run 默认严格 utf8 解码会抛
+# “Malformed UTF-8”。子进程管道统一 :enc<utf8-c8>，只做有损展示不崩。
+subtest '目录模式子进程 stderr 含非 UTF-8 字节不崩（utf8-c8）' => {
+    my $dir = $*TMPDIR.add("reku-enc-{$*PID}-{now.Int}");
+    $dir.mkdir(:parents);
+    $dir.add('META6.json').spurt('{}', :enc('utf8'));
+    $dir.add('lib').mkdir;
+    $dir.add('lib/BadStderr.rakumod').spurt(q:to/RAKU/, :enc('utf8'));
+unit module BadStderr;
+BEGIN { $*ERR.write(Buf.new(0xb2, 0xbb)); }
+our sub value is export { 42 }
+RAKU
+    my %r = run-cli('migrate', $dir.Str, '--check', '--json');
+    is %r<exitcode>, 0, '目录模式不因非 UTF-8 stderr 崩溃（exit 0）';
+    my $j := from-json(%r<out>);
+    ok $j<ok>, 'ok=true';
+    is $j<failed_files>, 0, 'failed_files=0';
+    is $j<files>, 1, 'files=1';
+    ok $j<results>[0]<ok>, 'BadStderr.rakumod 解析成功';
+    LEAVE { try { $dir.add('lib').rmtree; $dir.rmtree } }
+}
+
 done-testing;
