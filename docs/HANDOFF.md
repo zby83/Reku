@@ -16,11 +16,14 @@
 - **K3 选型**：`docs/FAULT-TOLERANT-PARSER-SELECTION-2026-12-22.md`（tree-sitter-raku 与
   Raku++ 均不宜作容错解析层，留在 RakuAST 做语句级恢复）。
 - **K4 草案**：`docs/WAVE1-SMOKE-DRAFTS-2026-12-22.md`（跨项目 4 条 smoke，仅草案未执行）。
+- **lint-baseline.json 已刷新（2026-12-22）**：由 v1.19.0（649 条，2026-12-18）重录到
+  v1.25.0（767 条），收编 1.20–1.25 累积的 145 条历史存量（143 prefer-bind +
+  2 bind-then-write，15 文件；归因证实为历史欠账，非 Wave 1 引入）。`lint . --baseline --json`
+  现 ok=true、findings=0、baselined=1080；以后改动新增建议需 `--write-baseline` 重录。
 - 版本：`META6.json` = `README 当前版本` = `Changes` 顶条 = **1.25.0**。
 
 下一步候选：① 语句级容错解析原型（RakuAST 上 `try` 语句块恢复）；② 执行 K4 smoke 并回收；
-③ RK-1/RK-2 上游修复后更新 t/35 与 triage 文档；④ 单独刷新 `lint-baseline.json`
-（停于 v1.19.0，`lint --staged` 现报 63 条历史基线漂移，提交需 `--no-verify` 或先刷基线）。
+③ RK-1/RK-2 上游修复后更新 t/35 与 triage 文档。
 
 ---
 
