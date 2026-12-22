@@ -1,8 +1,14 @@
 # 交接清单（HANDOFF）
 
-## 最新状态（v1.25.0，2026-12-22，Wave 1 收尾）
+## 最新状态（v1.25.1，2026-12-22，文档 patch）
 
 > 本节为最新状态；下方“项目状态（v0.1.0）”为早期历史存档，勿据此判断现状。
+
+- **工具链手册入口（v1.25.1）**：跨 7 仓《Raku 工具链使用手册》
+  （Datum 仓 `docs/TOOLCHAIN-MANUAL.md`：
+  https://gitee.com/skyter10086/datum/blob/main/docs/TOOLCHAIN-MANUAL.md）
+  已在 `README.md`「相关文档」段落出；`docs/6E-MIGRATION-GUIDE.md` 适用版本改为
+  `1.24.0+（当前 1.25.1）`。
 
 - **K1 外部 Top 150 扫描**：`docs/ecosystem-top150-manifest.tsv` +
   `docs/ECOSYSTEM-TOP150-SCAN-REPORT-2026-12-22.md`（1,850 文件解析 68.81%，
@@ -20,7 +26,7 @@
   v1.25.0（767 条），收编 1.20–1.25 累积的 145 条历史存量（143 prefer-bind +
   2 bind-then-write，15 文件；归因证实为历史欠账，非 Wave 1 引入）。`lint . --baseline --json`
   现 ok=true、findings=0、baselined=1080；以后改动新增建议需 `--write-baseline` 重录。
-- 版本：`META6.json` = `README 当前版本` = `Changes` 顶条 = **1.25.0**。
+- 版本：`META6.json` = `README 当前版本` = `Changes` 顶条 = **1.25.1**。
 
 下一步候选：① 语句级容错解析原型（RakuAST 上 `try` 语句块恢复）；② 执行 K4 smoke 并回收；
 ③ RK-1/RK-2 上游修复后更新 t/35 与 triage 文档。

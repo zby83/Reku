@@ -3,9 +3,16 @@
 **Raku 语言的静态工具集**——解析、检查、格式化、渐进类型检查。
 渐进式路线：100% 保留原生语法，不碰语言核心，只补工具。
 
-**当前版本：1.25.0**（以 `META6.json` 为唯一事实来源）
+**当前版本：1.25.1**（以 `META6.json` 为唯一事实来源）
 
     raku-pm install Reku
+
+## 相关文档
+
+- **Raku 工具链使用手册**（跨 7 仓：Datum / Rakuish / RakuBench / Prof / Precache / raku-pm / Reku，
+  含 Reku 的 check / lint / fmt / fix / types / reach / deps / ast / migrate 用法）：
+  https://gitee.com/skyter10086/datum/blob/main/docs/TOOLCHAIN-MANUAL.md
+- 交接与现状：`docs/HANDOFF.md`；设计定稿：`docs/DESIGN.md`；路线图：`docs/ROADMAP.md`
 
 ## 现有模块
 

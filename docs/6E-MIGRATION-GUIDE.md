@@ -1,7 +1,7 @@
 # 用 Reku 迁移到 Raku 6.e：自动修复 / 迁移 / 重命名实战指南
 
 - 日期：2026-12-21
-- 适用：Reku 1.24.0（`reku fix` / `reku migrate` / `reku rename` / `reku lazy`）
+- 适用：Reku 1.24.0+（当前 1.25.1；`reku fix` / `reku migrate` / `reku rename` / `reku lazy`）
 - 目标：把「静态诊断」变成「可审阅、可回滚、默认 dry-run 的安全改写」。
 
 > 安全原则：**不确定就不自动改**。`safe` 可落盘；`review` 只生成建议补丁，必须
