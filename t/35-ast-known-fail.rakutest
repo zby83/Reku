@@ -3,7 +3,7 @@ use lib 'lib';
 use Reku::Parse;
 use Reku::AST::Diff;
 
-# v1.24.x —— K2 known-fail 清理回归（不降低严格断言）：
+# v1.25.0 —— K2 known-fail 清理回归（不降低严格断言）：
 #   1) known-fail 清单不再含 Reku 自身源文件：lib/Reku/Parse.rakumod 与
 #      lib/Reku/Fmt/Source.rakumod 已改用字符串拼接（$name ~ '::' ~ $_）规避
 #      Rakudo DEPARSE 丢 `\::` 转义的缺陷（RK-1）；roundtrip 仍按严格标准断言。

@@ -1,5 +1,32 @@
 # Changes
 
+## 1.25.0 - 2026-12-22
+
+- **Wave 1：外部生态扫描、AST known-fail 清理与后续选型/草案**
+  - **外部 Top 150 发行版 6.e/AST 扫描（K1）**：固定清单
+    `docs/ecosystem-top150-manifest.tsv`（GitHub `language:Raku` 前 150 个可安装发行版，
+    含版本/仓库/commit），报告 `docs/ECOSYSTEM-TOP150-SCAN-REPORT-2026-12-22.md`：
+    1,850 个生产源文件解析成功 1,273（68.81%，失败 94.3% 属外部依赖缺失等环境类）、
+    AST roundtrip 通过 1,204/1,273（94.58%）、`migrate --target=6.e --check` 75 条
+    findings（safe 36 / report-only 39，覆盖 27 个发行版），known-fail 清单外部 0 命中。
+  - **扫描器子进程修复（K1）**：`bin/reku.raku` migrate 目录模式把项目 `lib/` 以 `-I`
+    在编译期传入子进程，避免同进程先后装载运行时与项目同名模块（如 `JSON::Fast`）
+    导出符号撞 GLOBAL（`Merging GLOBAL symbols failed`）；`bin/reku.raku` 与
+    `tools/{corpus-ast,corpus-autofix,corpus-regress,ecosystem-scan,raku-pm-migrate-check}.raku`
+    的子进程管道统一 `:enc<utf8-c8>`，stderr 含非 UTF-8 字节（如 GBK）不再让父进程崩。
+    回归：`t/16-migrate.rakutest` 新增第 15/16 节（207 断言）。
+  - **AST known-fail 分类与最小化（K2）**：`docs/AST-KNOWN-FAIL-TRIAGE-2026-12-22.md`
+    将 3 条 known-fail 归并 2 个 Rakudo DEPARSE 上游缺陷（RK-1 `\::` 转义丢失、RK-2 `%%`
+    输出成 `%state %`）；Reku 自身 `lib/Reku/Parse.rakumod` 与 `lib/Reku/Fmt/Source.rakumod`
+    改用字符串拼接规避 RK-1（语义等价、不降断言），`tools/corpus-ast-known-fail.txt`
+    清单缩至外部仓库 raku-pm 1 条（RK-2）；新增 `t/35-ast-known-fail.rakutest`
+    （3 组断言：清单约束 / Reku 自身严格 roundtrip / 上游最小复现钉住）。
+  - **调研与草案（K3/K4，仅文档）**：
+    `docs/FAULT-TOLERANT-PARSER-SELECTION-2026-12-22.md`（tree-sitter-raku 与 Raku++
+    均不宜作 Reku 容错解析层，建议留在 RakuAST 做语句级恢复）；
+    `docs/WAVE1-SMOKE-DRAFTS-2026-12-22.md`（Wave 1 后跨项目 4 条 smoke 草案，未执行）。
+  - **版本同步**：`META6.json` / README 当前版本 / 本 Changes 同步到 1.25.0。
+
 ## 1.24.0 - 2026-12-21
 
 - **自动修复 / 迁移方向（`docs/AUTO-FIX-ROADMAP.md`）收尾**

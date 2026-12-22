@@ -1,5 +1,29 @@
 # 交接清单（HANDOFF）
 
+## 最新状态（v1.25.0，2026-12-22，Wave 1 收尾）
+
+> 本节为最新状态；下方“项目状态（v0.1.0）”为早期历史存档，勿据此判断现状。
+
+- **K1 外部 Top 150 扫描**：`docs/ecosystem-top150-manifest.tsv` +
+  `docs/ECOSYSTEM-TOP150-SCAN-REPORT-2026-12-22.md`（1,850 文件解析 68.81%，
+  roundtrip 94.58%，报告已标注环境类失败与偏差校准）。子进程修复已进主干：
+  migrate 目录模式项目 `lib/` 以 `-I` 编译期传入子进程；子进程管道统一 `:enc<utf8-c8>`；
+  `t/16-migrate.rakutest` 新增第 15/16 节回归（207 断言，全绿）。
+- **K2 known-fail 清理**：`docs/AST-KNOWN-FAIL-TRIAGE-2026-12-22.md` 将 3 条归并 2 个
+  Rakudo DEPARSE 上游缺陷（RK-1 `\::`、RK-2 `%%`）；Reku 自身改字符串拼接规避 RK-1，
+  `tools/corpus-ast-known-fail.txt` 仅剩外部 raku-pm 1 条；新增
+  `t/35-ast-known-fail.rakutest`（清单约束 / 自身严格 roundtrip / 上游最小复现，全绿）。
+- **K3 选型**：`docs/FAULT-TOLERANT-PARSER-SELECTION-2026-12-22.md`（tree-sitter-raku 与
+  Raku++ 均不宜作容错解析层，留在 RakuAST 做语句级恢复）。
+- **K4 草案**：`docs/WAVE1-SMOKE-DRAFTS-2026-12-22.md`（跨项目 4 条 smoke，仅草案未执行）。
+- 版本：`META6.json` = `README 当前版本` = `Changes` 顶条 = **1.25.0**。
+
+下一步候选：① 语句级容错解析原型（RakuAST 上 `try` 语句块恢复）；② 执行 K4 smoke 并回收；
+③ RK-1/RK-2 上游修复后更新 t/35 与 triage 文档；④ 单独刷新 `lint-baseline.json`
+（停于 v1.19.0，`lint --staged` 现报 63 条历史基线漂移，提交需 `--no-verify` 或先刷基线）。
+
+---
+
 > 新会话从这里开始。设计定稿 `docs/DESIGN.md`，阶段计划 `docs/ROADMAP.md`。
 
 ## 项目状态（2026-12-14）
